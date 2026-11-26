@@ -76,10 +76,40 @@ def build_polling_packet(hz: int, seq: int) -> bytes:
     return pkt + bytes(33 - len(pkt))
 
 
+POWER_HEADER = bytes([0x0C, 0x01, 0x0B])
+WAKE_HEADER = bytes([0x0C, 0x01, 0x0C])
+MIN_POWER_MINUTES, MAX_POWER_MINUTES = 1, 10     # UI control has 10 positions; range NOT verified
+
+
+def build_power_packet(minutes: int, seq: int, lighting_off_on_move: int = 0) -> bytes:
+    """`01 0B` power manager: buf[7] = power-down time in minutes (the vendor UI shows the stored
+    number as "power down time: N minutes"), buf[8] = "lighting off while mouse move" flag
+    (this mouse has no lighting, so 0). Decoded from the vendor code; not verified on hardware."""
+    if not (isinstance(minutes, int) and MIN_POWER_MINUTES <= minutes <= MAX_POWER_MINUTES):
+        raise SettingsError(f"power-down time must be {MIN_POWER_MINUTES}..{MAX_POWER_MINUTES} minutes")
+    if lighting_off_on_move not in (0, 1) or not 0 <= seq <= 255:
+        raise SettingsError("bad argument")
+    pkt = POWER_HEADER + bytes([0x00, seq, 0x01, 0x02, minutes, lighting_off_on_move])
+    return pkt + bytes(33 - len(pkt))
+
+
+def build_wake_packet(enabled: bool, seq: int) -> bytes:
+    """`01 0C` motion wake-up flag (vendor UI checkbox "Motion wake up"). Not verified."""
+    if not 0 <= seq <= 255:
+        raise SettingsError("seq out of range")
+    pkt = WAKE_HEADER + bytes([0x00, seq, 0x01, 0x01, 1 if enabled else 0])
+    return pkt + bytes(33 - len(pkt))
+
+
 def is_allowed_packet(pkt: bytes) -> bool:
     """Whitelist of settings packets this program may ever send."""
     if len(pkt) != 33 or pkt[3] != 0:
         return False
+    if pkt[:3] == POWER_HEADER:                              # power manager (UNVERIFIED on hardware)
+        return (pkt[5:7] == bytes([1, 2]) and MIN_POWER_MINUTES <= pkt[7] <= MAX_POWER_MINUTES
+                and pkt[8] in (0, 1) and not any(pkt[9:]))
+    if pkt[:3] == WAKE_HEADER:                               # motion wake-up (UNVERIFIED)
+        return pkt[5:7] == bytes([1, 1]) and pkt[7] in (0, 1) and not any(pkt[8:])
     if pkt[:3] == HEADER:                                    # DPI table
         return pkt[5:7] == bytes([0x01, 0x12])
     if pkt[:3] == POLLING_HEADER:                            # polling rate

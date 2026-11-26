@@ -53,6 +53,14 @@ class Device:
         """Send the verified `01 07` polling-rate command. Returns the packet that was sent."""
         return self._write_settings(lambda seq: settings.build_polling_packet(hz, seq))
 
+    def write_power_time(self, minutes: int) -> bytes:
+        """`01 0B` power-down time (UNVERIFIED on hardware, see docs/protocol.md 4.1)."""
+        return self._write_settings(lambda seq: settings.build_power_packet(minutes, seq))
+
+    def write_motion_wake(self, enabled: bool) -> bytes:
+        """`01 0C` motion wake-up (UNVERIFIED on hardware)."""
+        return self._write_settings(lambda seq: settings.build_wake_packet(enabled, seq))
+
     def _write_settings(self, make_packet) -> bytes:
         """The only settings write path: builds one packet, checks the whitelist, sends it."""
         try:

@@ -266,6 +266,23 @@ class SettingsTest(unittest.TestCase):
                     bytes.fromhex("09 81 55" + " 00" * 30)):
             self.assertFalse(T.is_allowed_packet(bad), bad.hex())
 
+    def test_power_and_wake_packets_and_whitelist(self):
+        from m800_battery import settings as T
+        p = T.build_power_packet(3, 0x10)
+        self.assertEqual(p, bytes.fromhex("0c 01 0b 00 10 01 02 03 00" + " 00" * 24))
+        w = T.build_wake_packet(True, 0x20)
+        self.assertEqual(w, bytes.fromhex("0c 01 0c 00 20 01 01 01" + " 00" * 25))
+        self.assertTrue(T.is_allowed_packet(p) and T.is_allowed_packet(w))
+        self.assertEqual(T.build_wake_packet(False, 1)[7], 0)
+        for m in (0, 11, -1, 3.0, "3"):
+            with self.assertRaises(T.SettingsError):
+                T.build_power_packet(m, 1)
+        for bad in (p[:7] + bytes([0]) + p[8:], p[:7] + bytes([11]) + p[8:],       # minutes out of range
+                    p[:8] + bytes([2]) + p[9:], p[:9] + b"\x01" + p[10:],            # flag / trailing data
+                    w[:7] + bytes([2]) + w[8:], w[:8] + b"\x01" + w[9:],
+                    bytes.fromhex("0c 01 0a 00 01 01 01 02" + " 00" * 25)):          # debounce: not whitelisted
+            self.assertFalse(T.is_allowed_packet(bad), bad.hex())
+
     def test_polling_stored_next_to_dpi_profile(self):
         import tempfile
         from m800_battery import settings as T
