@@ -27,6 +27,8 @@ BUS_VIRTUAL = 6
 NAME = b"Delux M800 Pro"
 UNIQ = b"m800pro-battery"
 STALE = 900.0
+RESEND_DELAY = 2.0   # re-send the value shortly after START: the kernel may not have
+                     # registered the battery yet when START arrives (observed: capacity 0)
 SOCKET_NAME = "m800.sock"
 
 RDESC = bytes([
@@ -88,6 +90,7 @@ class Daemon:
         self.percent = None
         self.last = None
         self.running = False
+        self.resend_at = None
 
     # -- datagrams from the user's app ------------------------------------
     def handle_datagram(self, data: bytes, uid: int) -> bool:
@@ -117,6 +120,10 @@ class Daemon:
             self.running = True
             if self.percent is not None:
                 self.uhid.write(build_input2(self.percent))
+                self.resend_at = self.clock() + RESEND_DELAY
+        elif t == UHID_OPEN:
+            if self.percent is not None and self.running:
+                self.uhid.write(build_input2(self.percent))
         elif t == UHID_STOP:
             self.running = False
         elif t == UHID_GET_REPORT and len(raw) >= 10:
@@ -125,6 +132,10 @@ class Daemon:
             self.uhid.write(build_get_report_reply(rid, self.percent or 0, ok))
 
     def tick(self) -> None:
+        if self.resend_at is not None and self.clock() >= self.resend_at:
+            self.resend_at = None
+            if self.uhid is not None and self.running and self.percent is not None:
+                self.uhid.write(build_input2(self.percent))
         if self.uhid is not None and self.last is not None \
                 and self.clock() - self.last > self.stale:
             self.log("no data for a while: removing device")
@@ -139,6 +150,7 @@ class Daemon:
                 self.uhid = None
                 self.running = False
                 self.percent = None
+                self.resend_at = None
 
 
 class _Uhid:

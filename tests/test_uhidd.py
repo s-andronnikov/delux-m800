@@ -39,6 +39,21 @@ class DaemonTest(unittest.TestCase):
         self.d.handle_datagram(b"70", 1000)
         self.assertEqual(self.fake.w[-1][6:11], bytes([1, 0, 0, 0, 70]))
 
+    def test_value_resent_after_start_delay_and_on_open(self):
+        self.d.handle_datagram(b"85", 1000)
+        self.d.handle_uhid_event(struct.pack("<I", U.UHID_START))
+        n = len(self.fake.w)
+        self.d.tick()                                   # too early
+        self.assertEqual(len(self.fake.w), n)
+        self.clock.t = U.RESEND_DELAY + 0.1
+        self.d.tick()                                   # resend once
+        self.assertEqual(len(self.fake.w), n + 1)
+        self.d.tick()
+        self.assertEqual(len(self.fake.w), n + 1)
+        self.d.handle_uhid_event(struct.pack("<I", U.UHID_OPEN))
+        self.assertEqual(len(self.fake.w), n + 2)
+        self.assertEqual(self.fake.types()[-1], U.UHID_INPUT2)
+
     def test_get_report_answered_with_current_value(self):
         self.d.handle_datagram(b"42", 1000)
         self.d.handle_uhid_event(struct.pack("<I", U.UHID_START))
