@@ -15,7 +15,7 @@ def run_headless() -> int:
 
     def cb(st):
         if st.status is S.Status.OK and not st.polling and st.percent is not None:
-            send_percent(st.percent)
+            send_percent(st.percent, S.is_charging(st))
 
     p = Poller(cb)
     done = threading.Event()

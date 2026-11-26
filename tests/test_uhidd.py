@@ -59,12 +59,25 @@ class DaemonTest(unittest.TestCase):
         self.d.handle_uhid_event(struct.pack("<I", U.UHID_START))
         self.d.handle_uhid_event(struct.pack("<IIBB", U.UHID_GET_REPORT, 7, 1, 1))
         rid, err, size = struct.unpack("<IHH", self.fake.w[-1][4:12])
-        self.assertEqual((rid, err, size), (7, 0, 5))
-        self.assertEqual(self.fake.w[-1][12:17], bytes([1, 0, 0, 0, 42]))
+        self.assertEqual((rid, err, size), (7, 0, 6))
+        self.assertEqual(self.fake.w[-1][12:18], bytes([1, 0, 0, 0, 42, 0]))
 
     def test_motion_and_buttons_always_zero(self):
         for v in range(0, 101):
-            self.assertEqual(U.report(v)[:4], bytes([1, 0, 0, 0]))
+            for c in (False, True):
+                self.assertEqual(U.report(v, c)[:4], bytes([1, 0, 0, 0]))
+
+    def test_charging_flag_parsed_and_sent(self):
+        self.assertEqual(U.parse_message(b"85\n"), (85, False))
+        self.assertEqual(U.parse_message(b"85 1\n"), (85, True))
+        self.assertEqual(U.parse_message(b"85 0"), (85, False))
+        for bad in (b"85 2", b"85 1 1", b"85  1", b"x 1", b"101 1", b" "):
+            self.assertIsNone(U.parse_message(bad), bad)
+        self.d.handle_datagram(b"50 1", 1000)
+        self.d.handle_uhid_event(struct.pack("<I", U.UHID_START))
+        self.assertEqual(self.fake.w[-1][6:12], bytes([1, 0, 0, 0, 50, 1]))
+        self.d.handle_datagram(b"50 0", 1000)
+        self.assertEqual(self.fake.w[-1][6:12], bytes([1, 0, 0, 0, 50, 0]))
 
     def test_stale_removes_device(self):
         self.d.handle_datagram(b"60", 1000)
@@ -90,7 +103,7 @@ class Bridge(unittest.TestCase):
         for bad in (-1, 101, "5", 5.0):
             with self.assertRaises(ValueError):
                 bridge.send_percent(bad)
-        self.assertFalse(bridge.send_percent(50, "/nonexistent/sock"))
+        self.assertFalse(bridge.send_percent(50, False, "/nonexistent/sock"))
 
 
 if __name__ == "__main__":

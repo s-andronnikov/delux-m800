@@ -45,12 +45,23 @@ def trusted_percent(st: State, now: float):
     return None
 
 
+def is_charging(st: State) -> bool:
+    """Reply byte 19 == 1 was seen exactly when the USB-C cable was plugged in
+    (verified both directions). "Full" (2) has never been observed."""
+    return st.charging_raw == 1
+
+
 def describe(st: State, now: float):
     """-> (icon, panel_label, status_line). Label is '' whenever no trusted number."""
     pct = trusted_percent(st, now)
     if pct is not None:
         stale = now - st.last_ok_ts > STALE_AFTER
         label = f"{pct}%" + ("?" if stale else "")
+        if is_charging(st) and not stale:
+            if pct >= 100:
+                return "battery-level-100-charged-symbolic", label, "Plugged in: 100%"
+            return (f"battery-level-{10 * (pct // 10)}-charging-symbolic", label,
+                    f"Charging: {pct}%")
         if pct <= 10:
             return "battery-level-10-symbolic", label, f"Battery critically low: {pct}%"
         if pct <= 20:

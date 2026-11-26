@@ -99,6 +99,17 @@ class Presentation(unittest.TestCase):
         self.assertEqual(S.describe(st, 31 * 60)[1], "")
         self.assertIsNotNone(S.last_known_line(st, 31 * 60))
 
+    def test_charging_presentation(self):
+        from m800_battery import state as S
+        mk = lambda p, c, ts=0.0: S.State(status=S.Status.OK, percent=p, charging_raw=c, last_ok_ts=ts)
+        self.assertEqual(S.describe(mk(62, 1), 1),
+                         ("battery-level-60-charging-symbolic", "62%", "Charging: 62%"))
+        self.assertEqual(S.describe(mk(100, 1), 1)[0], "battery-level-100-charged-symbolic")
+        self.assertEqual(S.describe(mk(62, 0), 1)[0], "input-mouse-symbolic")
+        self.assertEqual(S.describe(mk(62, 2), 1)[0], "input-mouse-symbolic")   # 2 unverified
+        self.assertEqual(S.describe(mk(62, 1), 11 * 60)[1], "62%?")               # stale: no charging claim
+        self.assertNotIn("charging", S.describe(mk(62, 1), 11 * 60)[0])
+
     def test_low_icons(self):
         from m800_battery import state as S
         mk = lambda p: S.State(status=S.Status.OK, percent=p, last_ok_ts=0.0)

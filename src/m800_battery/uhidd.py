@@ -43,6 +43,9 @@ RDESC = bytes([
     0xC0,                                        #   End Physical
     0x05, 0x06, 0x09, 0x20,                      #   Generic Device Ctrls / Battery Strength
     0x15, 0x00, 0x25, 0x64, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02,
+    0x05, 0x85, 0x09, 0x44,                      #   Battery System / Charging (EXPERIMENT:
+    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,   # kernel support unverified)
+    0x75, 0x07, 0x95, 0x01, 0x81, 0x03,          #   padding
     0xC0,                                        # End Application
 ])
 
@@ -57,29 +60,37 @@ def build_create2() -> bytes:
     return ev(UHID_CREATE2, p + RDESC.ljust(4096, b"\0"))
 
 
-def report(percent: int) -> bytes:
-    """id 1, buttons=0, dx=0, dy=0, battery. Motion/buttons are ALWAYS zero."""
-    return bytes([1, 0, 0, 0, percent])
+def report(percent: int, charging: bool = False) -> bytes:
+    """id 1, buttons=0, dx=0, dy=0, battery, charging bit.
+    Motion/buttons are ALWAYS zero."""
+    return bytes([1, 0, 0, 0, percent, 1 if charging else 0])
 
 
-def build_input2(percent: int) -> bytes:
-    d = report(percent)
+def build_input2(percent: int, charging: bool = False) -> bytes:
+    d = report(percent, charging)
     return ev(UHID_INPUT2, struct.pack("<H", len(d)) + d.ljust(4096, b"\0"))
 
 
-def build_get_report_reply(req_id: int, percent: int, ok: bool) -> bytes:
-    d = report(percent) if ok else b""
+def build_get_report_reply(req_id: int, percent: int, ok: bool, charging: bool = False) -> bytes:
+    d = report(percent, charging) if ok else b""
     return ev(UHID_GET_REPORT_REPLY,
               struct.pack("<IHH", req_id, 0 if ok else 5, len(d)) + d.ljust(4096, b"\0"))
 
 
-def parse_percent(data: bytes):
-    s = data.strip()
-    if 1 <= len(s) <= 3 and s.isdigit() and s.isascii():
-        v = int(s)
-        if 0 <= v <= 100:
-            return v
-    return None
+def parse_message(data: bytes):
+    """b"85" or b"85 1" -> (85, True). Anything else -> None."""
+    parts = data.strip().split(b" ")
+    if len(parts) not in (1, 2):
+        return None
+    num = parts[0]
+    if not (1 <= len(num) <= 3 and num.isdigit() and num.isascii()):
+        return None
+    v = int(num)
+    if not 0 <= v <= 100:
+        return None
+    if len(parts) == 2 and parts[1] not in (b"0", b"1"):
+        return None
+    return v, len(parts) == 2 and parts[1] == b"1"
 
 
 class Daemon:
@@ -88,6 +99,7 @@ class Daemon:
             open_uhid, set(allowed_uids), clock, stale, log
         self.uhid = None
         self.percent = None
+        self.charging = False
         self.last = None
         self.running = False
         self.resend_at = None
@@ -97,18 +109,22 @@ class Daemon:
         if uid not in self.allowed:
             self.log(f"rejected datagram from uid {uid}")
             return False
-        pct = parse_percent(data)
-        if pct is None:
+        msg = parse_message(data)
+        if msg is None:
             self.log("rejected malformed datagram")
             return False
-        self.percent, self.last = pct, self.clock()
+        pct, chg = msg
+        changed = (pct, chg) != (self.percent, self.charging)
+        self.percent, self.charging, self.last = pct, chg, self.clock()
         if self.uhid is None:
             self.uhid = self._open()
             self.running = False
             self.uhid.write(build_create2())
-            self.log(f"device created, battery={pct}%")
+            self.log(f"device created, battery={pct}% charging={chg}")
         elif self.running:
-            self.uhid.write(build_input2(pct))
+            self.uhid.write(build_input2(pct, chg))
+            if changed:
+                self.log(f"battery={pct}% charging={chg}")
         return True
 
     # -- events from the kernel -------------------------------------------
@@ -119,23 +135,23 @@ class Daemon:
         if t == UHID_START:
             self.running = True
             if self.percent is not None:
-                self.uhid.write(build_input2(self.percent))
+                self.uhid.write(build_input2(self.percent, self.charging))
                 self.resend_at = self.clock() + RESEND_DELAY
         elif t == UHID_OPEN:
             if self.percent is not None and self.running:
-                self.uhid.write(build_input2(self.percent))
+                self.uhid.write(build_input2(self.percent, self.charging))
         elif t == UHID_STOP:
             self.running = False
         elif t == UHID_GET_REPORT and len(raw) >= 10:
             rid, rnum, rtype = struct.unpack("<IBB", raw[4:10])
             ok = self.percent is not None and rnum == 1
-            self.uhid.write(build_get_report_reply(rid, self.percent or 0, ok))
+            self.uhid.write(build_get_report_reply(rid, self.percent or 0, ok, self.charging))
 
     def tick(self) -> None:
         if self.resend_at is not None and self.clock() >= self.resend_at:
             self.resend_at = None
             if self.uhid is not None and self.running and self.percent is not None:
-                self.uhid.write(build_input2(self.percent))
+                self.uhid.write(build_input2(self.percent, self.charging))
         if self.uhid is not None and self.last is not None \
                 and self.clock() - self.last > self.stale:
             self.log("no data for a while: removing device")
@@ -150,6 +166,7 @@ class Daemon:
                 self.uhid = None
                 self.running = False
                 self.percent = None
+                self.charging = False
                 self.resend_at = None
 
 

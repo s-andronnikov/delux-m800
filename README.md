@@ -28,8 +28,8 @@ mouse --2.4GHz--> receiver --USB--> /dev/hidrawN (iface 1)
 
 * The **only** thing ever written to the mouse is the one verified query packet
   (`src/m800_battery/device.py`, enforced by a test).
-* The root service accepts **only** a number 0..100, **only** from the allowed UID
-  (checked via `SCM_CREDENTIALS`). The virtual device declares a mouse so UPower
+* The root service accepts **only** `<0..100>` or `<0..100> <0|1>` (percent, cable flag),
+  **only** from the allowed UID (checked via `SCM_CREDENTIALS`). The virtual device declares a mouse so UPower
   classifies it as one, but only all-zero motion/button reports are ever sent.
 * No value yet -> no virtual device exists. No value for 15 min -> it is removed.
   Unknown is never shown as 0% or 100%.
@@ -92,6 +92,13 @@ PYTHONPATH=$PWD/src python3 -m m800_battery &
 
 If a previous prototype is still running, stop it first (Ctrl+C in its terminal).
 If the old `uhid_battery_proto*.py` prototype is running, stop it (it uses another device).
+
+## Updating
+
+Client and service must be updated together, **service first**: a new client sends
+`NN 0|1`, which an old service rejects as malformed (journal: `rejected malformed
+datagram`). Order: `sudo ./install.sh` (it restarts the service), then restart the
+tray/headless feeder.
 
 ## Verify
 
@@ -167,5 +174,8 @@ Layout: `protocol.py` (pure), `discovery.py`, `device.py` (only module with ioct
 
 * DPI is not decoded (see "Not verified").
 * Charging state unconfirmed.
+* Charging in UPower is an EXPERIMENT: the virtual device declares a Battery System /
+  Charging bit; whether kernel 7.0 turns it into `status=Charging` is unverified.
+  Check: plug the cable, then `cat /sys/class/power_supply/hid-*/status`.
 * Optional: a GNOME Shell extension reading the UPower device for a native-looking
   top-bar item.

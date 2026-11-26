@@ -111,7 +111,7 @@ class Tray:
     def _on_update(self):
         st0 = self.poller.state
         if st0.status is S.Status.OK and not st0.polling and st0.percent is not None:
-            send_percent(st0.percent)      # feeds m800-batteryd if installed
+            send_percent(st0.percent, S.is_charging(st0))      # feeds m800-batteryd if installed
         for title, body, urgent in self.notifier.feed(self.poller.state):
             n = Notify.Notification.new(title, body, "input-mouse-symbolic")
             if urgent:
