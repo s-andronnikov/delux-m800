@@ -57,14 +57,10 @@ class Tray:
     def _build_menu(self):
         self.menu = Gtk.Menu()
         self._item(APP)
-        self.row_batt = self._item("Battery  Unknown")
-        self.row_age = self._item("Not updated yet")
-        self.row_known = self._item("")
+        # ONE informational item: battery line + the state of the settings (multi-line label)
+        self.row_settings = self._item("Battery  Unknown\n" +
+                                       "\n".join(S.settings_lines(None, None, None, None)))
         self.menu.append(Gtk.SeparatorMenuItem())
-        # brief state of the settings: ONE informational item with a multi-line label
-        self.row_settings = self._item("\n".join(S.settings_lines(None, None, None, None)))
-        self.menu.append(Gtk.SeparatorMenuItem())
-        self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
         self._item("DPI settings…", True, lambda *_: self._open_dpi_dialog())
         self._build_polling_menu()
         self._build_power_menu()
@@ -72,7 +68,6 @@ class Tray:
         self.menu.append(Gtk.SeparatorMenuItem())
         self._item("Quit", True, lambda *_: Gtk.main_quit())
         self.menu.show_all()
-        self.row_known.hide()
         self.ind.set_menu(self.menu)
 
     # -- motion wake-up toggle (01 0C; write not yet verified on hardware) -----
@@ -358,17 +353,9 @@ class Tray:
         if self.dpi_in_panel and label and self.dpi.last is not None:
             label = f"{label} · {self.dpi.last.dpi}"
         self.ind.set_label(label, "100% · 26000")
-        self.row_batt.set_label(line if S.trusted_percent(st, now) is None else
-                                f"Battery  {label}")
-        known = S.last_known_line(st, now)
-        self.row_known.set_label(known or "")
-        self.row_known.set_visible(bool(known))
-        self.row_age.set_label("Not updated yet" if st.last_poll_ts is None
-                               else f"Last updated {S.fmt_age(now - st.last_poll_ts)}")
-        self.row_refresh.set_sensitive(not st.polling)
-        self.row_refresh.set_label("Refreshing…" if st.polling else "Refresh now")
-        self.row_settings.set_label("\n".join(S.settings_lines(
-            self.dpi.last, T.load_polling(), T.load_power_minutes(), T.load_motion_wake())))
+        self.row_settings.set_label("\n".join(S.menu_block(
+            line, S.last_known_line(st, now), self.dpi.last, T.load_polling(),
+            T.load_power_minutes(), T.load_motion_wake())))
 
 
 def run(dpi_in_panel: bool = False) -> int:

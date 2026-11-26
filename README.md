@@ -145,7 +145,7 @@ valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restar
 
 ## Tray menu
 
-Top bar: battery percent only. Open menu: battery line, then one block (a single multi-line item) with the state of
+Top bar: battery percent only. Open menu: one block (a single multi-line item) with the battery line and the state of
 the settings (DPI, polling rate, power-down time, Motion wake up; "—" = unknown), then the
 controls: DPI settings…, Polling rate, Power-down time, Motion wake up. Values are what the mouse
 reported (DPI and polling rate on each DPI-button press) or what this app applied last. The write

@@ -236,6 +236,16 @@ class DpiTest(unittest.TestCase):
             r2 = dpi.DpiReader(lambda e: None, finder=lambda: None, state_file=f)
             self.assertEqual((r2.last.dpi, r2.last_ts), (3200, 100.0))
 
+    def test_menu_block(self):
+        from m800_battery import dpi, state as S
+        ev = dpi.decode(self.R1)
+        b = S.menu_block("Battery 85%", None, ev, 250, 1, True)
+        self.assertEqual(b, ["Battery 85%", "DPI: 1600", "Polling rate: 250 Hz", "Power-down: 1 min",
+                             "Motion wake up: on"])
+        b = S.menu_block("Battery unknown.", "Last known: 85% (4 min ago)", None, None, None, None)
+        self.assertEqual(b[:2], ["Battery unknown.", "Last known: 85% (4 min ago)"])
+        self.assertEqual(len(b), 6)
+
     def test_settings_lines(self):
         from m800_battery import dpi, state as S
         ev = dpi.decode(self.R1)

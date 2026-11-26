@@ -95,3 +95,12 @@ def settings_lines(dpi_event, polling_hz, power_minutes, motion_wake):
     wake = "Motion wake up: " + dash if motion_wake is None else \
         "Motion wake up: " + ("on" if motion_wake else "off")
     return [dpi, poll, power, wake]
+
+
+def menu_block(battery_line, last_known, dpi_event, polling_hz, power_minutes, motion_wake):
+    """All lines of the single informational menu item: battery (+ last known value when the
+    reading is not trusted), then the settings."""
+    lines = [battery_line]
+    if last_known:
+        lines.append(last_known)
+    return lines + settings_lines(dpi_event, polling_hz, power_minutes, motion_wake)
