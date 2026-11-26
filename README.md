@@ -148,8 +148,9 @@ valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restar
 Top bar: battery percent only. Open menu: one block (a single multi-line item) with the battery line and the state of
 the settings (DPI, polling rate, power-down time, Motion wake up; "—" = unknown), then the
 controls: DPI settings…, Polling rate, Power-down time, Motion wake up. Values are what the mouse
-reported (DPI and polling rate on each DPI-button press) or what this app applied last. The write
-of Motion wake up is not verified on hardware.
+reported (DPI and polling rate on each DPI-button press) or what this app applied last. The Motion wake up switch sends the
+`01 0C` flag, but no effect was observed in tests (see `notes/motion_wake_test.txt`), so what it
+really controls is unknown.
 
 ## Changing DPI settings
 

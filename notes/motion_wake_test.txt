@@ -1,0 +1,13 @@
+Motion wake-up (01 0C) test, power-down time 1 min, status byte 21 = awake flag, pointer reports on iface 0
+logged with button/wheel usage.
+
+  wake OFF written (0c 01 0c 00 77 01 01 00):
+    mouse asleep, slid across the desk ~5 s .......... no pointer reports, byte21 stays 0, pointer does not move
+    left button click ................................. byte21 -> 1 at once, 142 reports, buttons_used=[1]
+  wake ON written (0c 01 0c 00 ff 01 01 01):
+    mouse asleep (64 s after last movement), slid ~5 s . no reports, byte21 stays 0, pointer does not move
+    lifted and shaken in the air (user report) ........ no reports, byte21 stays 0
+
+Earlier "woke by motion" observations (idle_timing, wake_watch2) did not log buttons/wheel, so they are
+not evidence. Conclusion: a click wakes the mouse; sliding does not wake it with the setting off AND on;
+shaking did not wake it with the setting on. The effect of 01 0C is NOT demonstrated by these tests.
