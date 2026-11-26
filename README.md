@@ -108,11 +108,11 @@ If the old `uhid_battery_proto*.py` prototype is running, stop it (it uses anoth
   menu as GMenuModel, which the Ubuntu appindicator extension did not render). Reverted
   to the older `AyatanaAppIndicator3` (works; prints a harmless deprecation warning).
   See commit 5689754 for the glib version.
-* The mouse is polled every 20 s (`INTERVAL` in `poller.py`, like the vendor app), so plugging or unplugging
-  the cable shows up with a delay of up to a minute. Observed: after unplugging,
-  `charging=False` reached the service at the next poll and sysfs went to `Discharging`.
-  A shorter interval (e.g. 15 s) is possible but its effect on the mouse's battery life
-  was not measured.
+* The mouse is polled every 20 s (`INTERVAL` in `poller.py`; the vendor app polls about every
+  21 s), so plugging or unplugging the cable shows up with a delay of up to ~20 s. Observed:
+  after unplugging, `charging=False` reached the service at the next poll and sysfs went to
+  `Discharging`. The effect of the poll rate on the mouse's battery life was not measured; the
+  status query is answered by the receiver and a 1 s poll did not keep the mouse awake.
 * Kernel 7.0 maps the virtual Charging bit to `/sys/class/power_supply/hid-*/status`
   (`Charging` / `Discharging`, verified). UPower may still say `fully-charged` at 100%.
 
