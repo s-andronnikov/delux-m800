@@ -230,6 +230,36 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(T.build_packet(p, 0x0C), self.SENT_3200)
         self.assertTrue(T.is_allowed_packet(self.SENT_3300))
 
+    def test_polling_golden_and_whitelist(self):
+        from m800_battery import settings as T
+        sent500 = bytes.fromhex("0c 01 07 00 77 01 01 02" + " 00" * 25)     # really sent, measured 2.00 ms
+        sent250 = bytes.fromhex("0c 01 07 00 88 01 01 04" + " 00" * 25)     # really sent, measured 4.00 ms
+        self.assertEqual(T.build_polling_packet(500, 0x77), sent500)
+        self.assertEqual(T.build_polling_packet(250, 0x88), sent250)
+        self.assertTrue(T.is_allowed_packet(sent500) and T.is_allowed_packet(sent250))
+        for hz in (0, 100, 2000, 1001):
+            with self.assertRaises(T.SettingsError):
+                T.build_polling_packet(hz, 1)
+        for bad in (sent500[:32], sent500[:8] + b"\x01" + sent500[9:],            # trailing data
+                    sent500[:7] + b"\x03" + sent500[8:],                          # interval 3
+                    bytes.fromhex("0c 01 0b 00 01 01 02 00" + " 00" * 25),         # other command
+                    bytes.fromhex("0c 01 20 00 01" + " 00" * 28),                   # status is a read, not a settings write
+                    bytes.fromhex("09 81 55" + " 00" * 30)):
+            self.assertFalse(T.is_allowed_packet(bad), bad.hex())
+
+    def test_polling_stored_next_to_dpi_profile(self):
+        import tempfile
+        from m800_battery import settings as T
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "p.json")
+            self.assertIsNone(T.load_polling(f))
+            T.save_polling(500, f)
+            T.save(T.DpiProfile((400, 800, 1600, 3300, 5000), 0x0C, 2), f)   # must keep polling
+            self.assertEqual(T.load_polling(f), 500)
+            self.assertEqual(T.load(f).dpis[3], 3300)
+            T.save_polling(250, f)
+            self.assertEqual(T.load(f).mask, 0x0C)
+
     def test_validation(self):
         from m800_battery import settings as T
         for bad in (T.DpiProfile((400, 800, 1600, 3200), 0x0C, 2),            # 4 values

@@ -28,6 +28,36 @@ def run_headless() -> int:
     return 0
 
 
+def polling_command(args) -> int:
+    import time
+    from . import settings as T
+    try:
+        pkt = T.build_polling_packet(args.set_polling, 0)
+    except T.SettingsError as e:
+        print(json.dumps({"status": "INVALID", "error": str(e)}))
+        return 3
+    if not args.apply:
+        print(json.dumps({"polling_hz": args.set_polling, "dry_run_packet": pkt.hex(" "),
+                          "status": "DRY_RUN (add --apply to write)"}))
+        return 0
+    path = find_hidraw()
+    if path is None:
+        print(json.dumps({"status": "NO_DEVICE"}))
+        return 2
+    try:
+        pkt = Device(path).write_polling_rate(args.set_polling)
+    except DeviceError as e:
+        print(json.dumps({"status": "ERROR", "error": str(e)}))
+        return 1
+    T.save_polling(args.set_polling)
+    log = os.path.join(os.path.expanduser("~"), ".local", "state", "m800-battery", "writes.log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a") as f:
+        f.write(f"{time.strftime('%F %T')} 01 07 {pkt.hex(' ')}\n")
+    print(json.dumps({"polling_hz": args.set_polling, "status": "APPLIED", "packet": pkt.hex(" ")}))
+    return 0
+
+
 def dpi_command(args) -> int:
     import dataclasses
     import time
@@ -91,11 +121,15 @@ def main(argv=None) -> int:
                     help="DPI of the 5 levels (red,green,blue,pink,yellow), multiples of 50")
     ap.add_argument("--enable", metavar="L,L", help="enabled levels, e.g. 2,3")
     ap.add_argument("--current", type=int, metavar="L", help="active level 0..4")
+    ap.add_argument("--set-polling", type=int, metavar="HZ",
+                    help="polling rate: 125, 250, 500 or 1000 (dry run unless --apply)")
     ap.add_argument("--apply", action="store_true",
                     help="really write the DPI table to the mouse (default: dry run)")
     ap.add_argument("--headless", action="store_true",
                     help="no tray: poll the mouse and feed the m800-batteryd service")
     args = ap.parse_args(argv)
+    if args.set_polling is not None:
+        return polling_command(args)
     if args.show_profile or args.set_dpi or args.enable or args.current is not None:
         return dpi_command(args)
     path = find_hidraw()

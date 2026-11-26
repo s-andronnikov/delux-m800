@@ -65,6 +65,7 @@ class Tray:
         self.menu.append(Gtk.SeparatorMenuItem())
         self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
         self._item("DPI settings…", True, lambda *_: self._open_dpi_dialog())
+        self._build_polling_menu()
         diag = Gtk.MenuItem(label="Diagnostics")
         sub = Gtk.Menu()
         diag.set_submenu(sub)
@@ -90,6 +91,63 @@ class Tray:
 
     def _copy_diag(self, *_):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self._diag_text(), -1)
+
+    # -- polling rate submenu (verified `01 07`) ------------------------------
+    def _build_polling_menu(self):
+        top = Gtk.MenuItem(label="Polling rate")
+        sub = Gtk.Menu()
+        top.set_submenu(sub)
+        self.menu.append(top)
+        self.poll_items = {}
+        stored = T.load_polling()
+        for hz in sorted(T.POLLING_INTERVAL_MS):
+            it = Gtk.CheckMenuItem(label=f"{hz} Hz")
+            it.set_draw_as_radio(True)
+            it.set_active(hz == stored)
+            it.connect("toggled", self._on_polling_toggled, hz)
+            sub.append(it)
+            self.poll_items[hz] = it
+        hint = Gtk.MenuItem(label="(the mouse cannot report it; shows what was applied last)")
+        hint.set_sensitive(False)
+        sub.append(hint)
+
+    def _on_polling_toggled(self, item, hz):
+        if getattr(self, "_polling_busy", False) or not item.get_active():
+            return
+        path = find_hidraw()
+        if path is None:
+            self._notify("Receiver not found.")
+            item.set_active(False)
+            return
+        self._polling_busy = True
+        threading.Thread(target=self._write_polling, args=(path, hz), daemon=True).start()
+
+    def _notify(self, msg):
+        n = Notify.Notification.new(APP, msg, "input-mouse-symbolic")
+        try:
+            n.show()
+        except GLib.Error:
+            pass
+
+    def _write_polling(self, path, hz):
+        try:
+            pkt = Device(path).write_polling_rate(hz)
+            T.save_polling(hz)
+            with open(os.path.join(os.path.expanduser("~"), ".local", "state", "m800-battery",
+                                   "writes.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')} 01 07 {pkt.hex(' ')}\n")
+            msg, ok = f"Polling rate set to {hz} Hz.", True
+        except (DeviceError, OSError) as e:
+            msg, ok = f"Could not set polling rate: {e}", False
+
+        def done():
+            self._polling_busy = True              # block re-entry while radio state is synced
+            for h, it in self.poll_items.items():
+                it.set_active(ok and h == hz or (not ok and h == T.load_polling()))
+            self._polling_busy = False
+            self._notify(msg)
+            return False
+        GLib.idle_add(done)
 
     # -- DPI settings dialog (writes the verified 01 05 table) ---------------
     def _open_dpi_dialog(self):

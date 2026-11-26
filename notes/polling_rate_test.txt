@@ -1,0 +1,9 @@
+Polling-rate measurement on receiver interface 0 (hidraw, read-only), user moving the mouse
+continuously for 10 s. Median interval between pointer reports:
+  before any write            : 4.00 ms (p10 3.86, p90 7.88)  -> 250 Hz   (262 reports)
+  after 01 07 interval=02     : 2.00 ms (p10 1.95, p90 2.06)  -> 500 Hz   (4402 reports)
+  after 01 07 interval=04     : 4.00 ms (p10 3.89, p90 4.13)  -> 250 Hz   (956 reports)
+Packets sent (seq values as sent):
+  0c 01 07 00 77 01 01 02 00 ...   (500 Hz)
+  0c 01 07 00 88 01 01 04 00 ...   (250 Hz, restore)
+Status query kept answering after the write (battery 100%).

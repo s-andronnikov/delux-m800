@@ -46,15 +46,23 @@ class Device:
         self._ioctl(self._fd, HIDIOCSFEATURE, pkt)
 
     def write_dpi_table(self, profile: "settings.DpiProfile") -> bytes:
-        """Send the verified `01 05` DPI table. The only settings write this program has.
-        Returns the packet that was sent."""
+        """Send the verified `01 05` DPI table. Returns the packet that was sent."""
+        return self._write_settings(lambda seq: settings.build_packet(profile, seq))
+
+    def write_polling_rate(self, hz: int) -> bytes:
+        """Send the verified `01 07` polling-rate command. Returns the packet that was sent."""
+        return self._write_settings(lambda seq: settings.build_polling_packet(hz, seq))
+
+    def _write_settings(self, make_packet) -> bytes:
+        """The only settings write path: builds one packet, checks the whitelist, sends it."""
         try:
             self._fd = self._open(self.path, os.O_RDWR | os.O_NONBLOCK)
         except OSError as e:
             raise DeviceError(f"open {self.path}: {e}") from e
         try:
-            pkt = settings.build_packet(profile, self._next_seq())
-            assert settings.is_allowed_packet(pkt)
+            pkt = make_packet(self._next_seq())
+            if not settings.is_allowed_packet(pkt):
+                raise DeviceError("packet is not on the settings whitelist")
             self._ioctl(self._fd, HIDIOCSFEATURE, pkt)
             return pkt
         except OSError as e:

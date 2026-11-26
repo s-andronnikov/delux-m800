@@ -62,8 +62,30 @@ def build_packet(p: DpiProfile, seq: int) -> bytes:
     return pkt + bytes(33 - len(pkt))
 
 
+POLLING_HEADER = bytes([0x0C, 0x01, 0x07])
+POLLING_INTERVAL_MS = {125: 8, 250: 4, 500: 2, 1000: 1}      # verified: 500 -> 2.00 ms, 250 -> 4.00 ms
+
+
+def build_polling_packet(hz: int, seq: int) -> bytes:
+    """`01 07` polling rate: data = interval in ms. Verified on hardware (500 and 250 Hz)."""
+    if hz not in POLLING_INTERVAL_MS:
+        raise SettingsError(f"polling rate must be one of {sorted(POLLING_INTERVAL_MS)}")
+    if not 0 <= seq <= 255:
+        raise SettingsError("seq out of range")
+    pkt = POLLING_HEADER + bytes([0x00, seq, 0x01, 0x01, POLLING_INTERVAL_MS[hz]])
+    return pkt + bytes(33 - len(pkt))
+
+
 def is_allowed_packet(pkt: bytes) -> bool:
-    return len(pkt) == 33 and pkt[:3] == HEADER and pkt[3] == 0 and pkt[5:7] == bytes([0x01, 0x12])
+    """Whitelist of settings packets this program may ever send."""
+    if len(pkt) != 33 or pkt[3] != 0:
+        return False
+    if pkt[:3] == HEADER:                                    # DPI table
+        return pkt[5:7] == bytes([0x01, 0x12])
+    if pkt[:3] == POLLING_HEADER:                            # polling rate
+        return pkt[5:8] in (bytes([1, 1, v]) for v in POLLING_INTERVAL_MS.values()) \
+            and not any(pkt[8:])
+    return False
 
 
 def load(path: str = PROFILE_PATH) -> DpiProfile:
@@ -77,9 +99,17 @@ def load(path: str = PROFILE_PATH) -> DpiProfile:
 
 def save(p: DpiProfile, path: str = PROFILE_PATH) -> None:
     p.validate()
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            d = {}
+    except (OSError, ValueError):
+        d = {}
+    d.update({"dpis": list(p.dpis), "mask": p.mask, "current": p.current})
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        json.dump({"dpis": list(p.dpis), "mask": p.mask, "current": p.current}, f)
+        json.dump(d, f)
 
 
 def infer_current(profile: DpiProfile, last_slot):
@@ -100,3 +130,29 @@ def apply_edit(profile: DpiProfile, enabled, dpis, last_slot) -> DpiProfile:
     if mask and not (mask >> cur & 1):
         new = new.with_current(new.enabled_levels()[0])
     return new.validate()
+
+
+def load_polling(path: str = PROFILE_PATH):
+    """Last applied polling rate (Hz) or None if never applied by this app."""
+    try:
+        with open(path) as f:
+            hz = json.load(f).get("polling_hz")
+        return hz if hz in POLLING_INTERVAL_MS else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def save_polling(hz: int, path: str = PROFILE_PATH) -> None:
+    if hz not in POLLING_INTERVAL_MS:
+        raise SettingsError("bad polling rate")
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            d = {}
+    except (OSError, ValueError):
+        d = {}
+    d["polling_hz"] = hz
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(d, f)

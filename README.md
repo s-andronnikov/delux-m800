@@ -162,6 +162,14 @@ levels) are written.
   button event, so a write should not switch the mode (the nibble's effect was only tested with
   the mode that was active).
 
+## Polling rate
+
+Tray menu -> **Polling rate** (125/250/500/1000 Hz), or
+`PYTHONPATH=src python3 -m m800_battery --set-polling 500 --apply` (dry run without `--apply`).
+Verified on hardware by measuring the report interval (`notes/polling_rate_test.txt`). The mouse
+cannot report the current value, so the menu shows what was applied last. Reading the report
+rate needs access to receiver interface 0 (udev rule; see Install).
+
 ## DPI in the tray
 
 The menu row `DPI: 1600 (mode 1)` appears after the first DPI-button press. The
