@@ -19,6 +19,7 @@ modprobe uhid
 udevadm control --reload
 udevadm trigger --subsystem-match=hidraw
 systemctl daemon-reload
-systemctl enable --now m800-batteryd.service
+systemctl enable m800-batteryd.service
+systemctl restart m800-batteryd.service   # restart: "enable --now" would keep an old process running
 echo "installed for user $USER_NAME (uid $UID_NUM)."
 echo "next (as your user): ./install-user.sh   then see README.md 'Verify'"
