@@ -85,13 +85,13 @@ def last_known_line(st: State, now: float):
     return None
 
 
-def fmt_dpi(ev, ts, now, available: bool, session_start: float) -> str:
-    """Menu text for the DPI row. `ev` is a dpi.DpiEvent or None. The DPI decode is an
-    unconfirmed hypothesis (see dpi.py), so the row says so until verified."""
-    if ev is None:
-        return ("DPI: press the DPI button to detect" if available
-                else "DPI: no access to the receiver (see README)")
-    text = f"DPI: {ev.dpi} (mode {ev.slot})"
-    if ts is not None and ts < session_start:
-        text += f" · last seen {fmt_age(now - ts)}"
-    return text
+def settings_lines(dpi_event, polling_hz, power_minutes, motion_wake):
+    """Short state of the mouse settings for the menu. Values are what the mouse reported
+    (DPI, polling rate on each DPI-button press) or what this app applied last; "—" = unknown."""
+    dash = "—"
+    dpi = f"DPI: {dpi_event.dpi}" if dpi_event is not None else f"DPI: {dash}"
+    poll = f"Polling rate: {polling_hz} Hz" if polling_hz else f"Polling rate: {dash}"
+    power = f"Power-down: {power_minutes} min" if power_minutes else f"Power-down: {dash}"
+    wake = "Motion wake up: " + dash if motion_wake is None else \
+        "Motion wake up: " + ("on" if motion_wake else "off")
+    return [dpi, poll, power, wake]

@@ -11,7 +11,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Notify", "0.7")
 gi.require_version("AyatanaAppIndicator3", "0.1")
 from gi.repository import AyatanaAppIndicator3 as AppIndicator
-from gi.repository import Gdk, GLib, Gtk, Notify
+from gi.repository import GLib, Gtk, Notify
 
 from . import state as S
 from .bridge import send_percent
@@ -61,37 +61,67 @@ class Tray:
         self.row_age = self._item("Not updated yet")
         self.row_known = self._item("")
         self.menu.append(Gtk.SeparatorMenuItem())
-        self.row_dpi = self._item("DPI: …")
+        # brief state of the settings (informational rows)
+        self.row_dpi = self._item("DPI: —")
+        self.row_poll = self._item("Polling rate: —")
+        self.row_power = self._item("Power-down: —")
+        self.row_wake = self._item("Motion wake up: —")
         self.menu.append(Gtk.SeparatorMenuItem())
         self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
         self._item("DPI settings…", True, lambda *_: self._open_dpi_dialog())
         self._build_polling_menu()
         self._build_power_menu()
-        diag = Gtk.MenuItem(label="Diagnostics")
-        sub = Gtk.Menu()
-        diag.set_submenu(sub)
-        self.menu.append(diag)
-        self.row_recv = Gtk.MenuItem(label="Receiver: …"); self.row_recv.set_sensitive(False)
-        self.row_raw = Gtk.MenuItem(label="Raw response: No response yet"); self.row_raw.set_sensitive(False)
-        self.row_err = Gtk.MenuItem(label="Last error: none"); self.row_err.set_sensitive(False)
-        copy = Gtk.MenuItem(label="Copy diagnostics")
-        copy.connect("activate", self._copy_diag)
-        for w in (self.row_recv, self.row_raw, self.row_err, copy):
-            sub.append(w)
+        self._build_wake_item()
         self.menu.append(Gtk.SeparatorMenuItem())
         self._item("Quit", True, lambda *_: Gtk.main_quit())
         self.menu.show_all()
         self.row_known.hide()
         self.ind.set_menu(self.menu)
 
-    def _diag_text(self):
-        st = self.poller.state
-        lines = [f"status={st.status.value} error={st.error or '-'}"]
-        lines += [f"{time.strftime('%H:%M:%S', time.localtime(ts))}  {raw}" for ts, raw in st.raw_history]
-        return "\n".join(lines)
+    # -- motion wake-up toggle (01 0C; write not yet verified on hardware) -----
+    def _build_wake_item(self):
+        self.wake_item = Gtk.CheckMenuItem(label="Motion wake up")
+        self.wake_item.set_active(bool(T.load_motion_wake()))
+        self.wake_item.connect("toggled", self._on_wake_toggled)
+        self.menu.append(self.wake_item)
 
-    def _copy_diag(self, *_):
-        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self._diag_text(), -1)
+    def _on_wake_toggled(self, item):
+        if getattr(self, "_wake_busy", False):
+            return
+        want = item.get_active()
+        path = find_hidraw()
+        if path is None:
+            self._notify("Receiver not found.")
+            self._set_wake_item(not want)
+            return
+        self._wake_busy = True
+        threading.Thread(target=self._write_wake, args=(path, want), daemon=True).start()
+
+    def _set_wake_item(self, on):
+        self._wake_busy = True
+        try:
+            self.wake_item.set_active(on)
+        finally:
+            self._wake_busy = False
+
+    def _write_wake(self, path, want):
+        try:
+            pkt = Device(path).write_motion_wake(want)
+            T.save_motion_wake(want)
+            with open(os.path.join(os.path.expanduser("~"), ".local", "state", "m800-battery",
+                                   "writes.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')} 01 0C {pkt.hex(' ')}\n")
+            msg, ok = f"Motion wake up {'on' if want else 'off'}.", True
+        except (DeviceError, OSError) as e:
+            msg, ok = f"Could not change Motion wake up: {e}", False
+
+        def done():
+            self._set_wake_item(want if ok else bool(T.load_motion_wake()))
+            self._wake_busy = False
+            self._notify(msg)
+            self._render()
+            return False
+        GLib.idle_add(done)
 
     # -- polling rate submenu (verified `01 07`) ------------------------------
     def _build_polling_menu(self):
@@ -340,14 +370,12 @@ class Tray:
                                else f"Last updated {S.fmt_age(now - st.last_poll_ts)}")
         self.row_refresh.set_sensitive(not st.polling)
         self.row_refresh.set_label("Refreshing…" if st.polling else "Refresh now")
-        self.row_recv.set_label("Receiver: " + ("not found" if st.status is S.Status.NO_DEVICE
-                                                else "found") +
-                                f" · Last poll: {st.status.value}")
-        self.row_raw.set_label("Raw response: " + (st.raw_history[-1][1] if st.raw_history
-                                                    else "No response yet"))
-        self.row_dpi.set_label(S.fmt_dpi(self.dpi.last, self.dpi.last_ts, now,
-                                         self.dpi.available, self.session_start))
-        self.row_err.set_label("Last error: " + (st.error or "none"))
+        d, p_, m, w = S.settings_lines(self.dpi.last, T.load_polling(),
+                                       T.load_power_minutes(), T.load_motion_wake())
+        self.row_dpi.set_label(d)
+        self.row_poll.set_label(p_)
+        self.row_power.set_label(m)
+        self.row_wake.set_label(w)
 
 
 def run(dpi_in_panel: bool = False) -> int:

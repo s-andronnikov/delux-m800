@@ -236,13 +236,16 @@ class DpiTest(unittest.TestCase):
             r2 = dpi.DpiReader(lambda e: None, finder=lambda: None, state_file=f)
             self.assertEqual((r2.last.dpi, r2.last_ts), (3200, 100.0))
 
-    def test_fmt_dpi(self):
+    def test_settings_lines(self):
         from m800_battery import dpi, state as S
         ev = dpi.decode(self.R1)
-        self.assertIn("press the DPI button", S.fmt_dpi(None, None, 1, True, 0))
-        self.assertIn("no access", S.fmt_dpi(None, None, 1, False, 0))
-        self.assertEqual(S.fmt_dpi(ev, 50.0, 60.0, True, 10.0), "DPI: 1600 (mode 1)")
-        self.assertIn("last seen", S.fmt_dpi(ev, 5.0, 65.0, True, 10.0))
+        self.assertEqual(S.settings_lines(ev, 250, 1, True),
+                         ["DPI: 1600", "Polling rate: 250 Hz", "Power-down: 1 min", "Motion wake up: on"])
+        self.assertEqual(S.settings_lines(None, None, None, None),
+                         ["DPI: —", "Polling rate: —", "Power-down: —", "Motion wake up: —"])
+        self.assertEqual(S.settings_lines(ev, 1000, 10, False)[3], "Motion wake up: off")
+        for line in S.settings_lines(ev, 250, 1, True):
+            self.assertNotIn("last seen", line)
 
 
 class SettingsTest(unittest.TestCase):

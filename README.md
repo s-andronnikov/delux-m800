@@ -143,6 +143,14 @@ If `upower -e` does not list it although `/sys/class/power_supply/hid-*` exists 
 valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restart upower`
 (and please report it, the service is meant to avoid this).
 
+## Tray menu
+
+Top bar: battery percent only. Open menu: battery line, then four short rows with the state of
+the settings (DPI, polling rate, power-down time, Motion wake up; "—" = unknown), then the
+controls: DPI settings…, Polling rate, Power-down time, Motion wake up. Values are what the mouse
+reported (DPI and polling rate on each DPI-button press) or what this app applied last. The write
+of Motion wake up is not verified on hardware.
+
 ## Changing DPI settings
 
 The mouse cannot report its settings, so the app keeps `~/.config/m800-battery/profile.json`
@@ -173,9 +181,8 @@ rate needs access to receiver interface 0 (udev rule; see Install).
 ## DPI in the tray
 
 The menu row `DPI: 1600 (mode 1)` appears after the first DPI-button press. The
-autostart entry made by `./install-user.sh --tray` already starts the tray with
-`--dpi-in-panel`, which shows the DPI next to the percentage in the top bar (remove the
-flag from the `Exec=` line of `~/.config/autostart/m800-battery.desktop` to hide it). Reading interface 2
+top bar shows only the battery. To also show the DPI next to the percentage, start the tray with
+`--dpi-in-panel` (add it to the `Exec=` line of `~/.config/autostart/m800-battery.desktop`). Reading interface 2
 needs the updated udev rule: rerun `sudo ./install.sh` (then replug the receiver or
 reboot, `udevadm trigger` alone may not refresh the access list of an open device).
 
