@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     if args.headless:
         return run_headless()
     from .tray import run  # needs AppIndicator typelib
-    return run(path)
+    return run()
 
 
 if __name__ == "__main__":

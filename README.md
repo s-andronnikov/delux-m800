@@ -70,7 +70,9 @@ Verified on hardware (one mouse, first revision):
 ## Requirements
 
 * Ubuntu 26.04, GNOME Shell with the `ubuntu-appindicators` extension (default).
-* `sudo apt install gir1.2-ayatanaappindicator3-0.1` (tray icon only).
+* `sudo apt install gir1.2-ayatanaappindicatorglib-2.0` (tray icon only; the
+  libayatana-appindicator-glib typelib, which replaced the deprecated
+  `gir1.2-ayatanaappindicator3-0.1`).
 * Python 3 with PyGObject (preinstalled on Ubuntu desktop).
 
 ## Install
@@ -94,6 +96,12 @@ If a previous prototype is still running, stop it first (Ctrl+C in its terminal)
 If the old `uhid_battery_proto*.py` prototype is running, stop it (it uses another device).
 
 ## Known behaviour
+
+* The tray uses libayatana-appindicator-glib: no GTK, no deprecation warning, menu
+  exported as GMenuModel (`org.gtk.Menus`) instead of dbusmenu. Menu content was verified
+  over D-Bus; whether the Ubuntu top bar renders it is checked by clicking the icon.
+  There is no clipboard without GTK, so "Save diagnostics to file" writes
+  `~/.local/state/m800-battery/diagnostics.txt`. The icon now also has a tooltip.
 
 * The mouse is polled every 60 s (`INTERVAL` in `poller.py`), so plugging or unplugging
   the cable shows up with a delay of up to a minute. Observed: after unplugging,
@@ -152,7 +160,7 @@ getfacl /dev/hidraw3 | grep user:               # your user listed
 | Service refuses to start | `M800_ALLOWED_UIDS` empty; rerun `sudo ./install.sh` from your user |
 | Tray shows `--`/no number | state is "unknown" by design; open the menu -> Diagnostics |
 | Nothing in Settings -> Power | see Verify; check `journalctl -u m800-batteryd`, UPower restart |
-| `ImportError AyatanaAppIndicator3` | `sudo apt install gir1.2-ayatanaappindicator3-0.1` |
+| `ValueError ... AyatanaAppIndicatorGlib` | `sudo apt install gir1.2-ayatanaappindicatorglib-2.0` |
 
 ## Uninstall
 
@@ -178,7 +186,7 @@ PYTHONPATH=src python3 -m m800_battery --once
 ```
 
 Layout: `protocol.py` (pure), `discovery.py`, `device.py` (only module with ioctl),
-`state.py`, `poller.py`, `tray.py`, `bridge.py` (client), `uhidd.py` (root service).
+`state.py`, `poller.py`, `notifier.py`, `tray.py`, `bridge.py` (client), `uhidd.py` (root service).
 
 ## Open items
 

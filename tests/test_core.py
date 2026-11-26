@@ -145,5 +145,37 @@ class PollerTest(unittest.TestCase):
         self.assertEqual(p2.poll_once().status, S.Status.NO_DEVICE)
 
 
+class NotifierTest(unittest.TestCase):
+    def mk(self, status, pct=None, polling=False):
+        from m800_battery import state as S
+        return S.State(status=status, percent=pct, polling=polling)
+
+    def test_no_notice_on_first_reading_then_once_per_threshold(self):
+        from m800_battery.notifier import Notifier
+        from m800_battery import state as S
+        n = Notifier()
+        self.assertEqual(n.feed(self.mk(S.Status.OK, 15)), [])        # first reading: silent
+        self.assertEqual(n.feed(self.mk(S.Status.OK, 25)), [])
+        ev = n.feed(self.mk(S.Status.OK, 20))
+        self.assertEqual([e[0] for e in ev], ["Mouse battery low"])
+        self.assertEqual(n.feed(self.mk(S.Status.OK, 19)), [])        # not repeated
+        ev = n.feed(self.mk(S.Status.OK, 10))
+        self.assertEqual([e[0] for e in ev], ["Mouse battery critically low"])
+        self.assertTrue(ev[0][2])                                     # urgent
+        self.assertEqual(n.feed(self.mk(S.Status.OK, 31)), [])        # re-arm above 30
+        self.assertEqual(len(n.feed(self.mk(S.Status.OK, 20))), 1)
+
+    def test_disconnect_after_three_failures_once(self):
+        from m800_battery.notifier import Notifier
+        from m800_battery import state as S
+        n = Notifier()
+        n.feed(self.mk(S.Status.OK, 80))
+        self.assertEqual(n.feed(self.mk(S.Status.UNKNOWN)), [])
+        self.assertEqual(n.feed(self.mk(S.Status.UNKNOWN)), [])
+        ev = n.feed(self.mk(S.Status.UNKNOWN))
+        self.assertEqual([e[0] for e in ev], ["Mouse disconnected"])
+        self.assertEqual(n.feed(self.mk(S.Status.UNKNOWN)), [])       # once per outage
+
+
 if __name__ == "__main__":
     unittest.main()
