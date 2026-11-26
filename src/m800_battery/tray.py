@@ -61,11 +61,8 @@ class Tray:
         self.row_age = self._item("Not updated yet")
         self.row_known = self._item("")
         self.menu.append(Gtk.SeparatorMenuItem())
-        # brief state of the settings (informational rows)
-        self.row_dpi = self._item("DPI: —")
-        self.row_poll = self._item("Polling rate: —")
-        self.row_power = self._item("Power-down: —")
-        self.row_wake = self._item("Motion wake up: —")
+        # brief state of the settings: ONE informational item with a multi-line label
+        self.row_settings = self._item("\n".join(S.settings_lines(None, None, None, None)))
         self.menu.append(Gtk.SeparatorMenuItem())
         self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
         self._item("DPI settings…", True, lambda *_: self._open_dpi_dialog())
@@ -370,12 +367,8 @@ class Tray:
                                else f"Last updated {S.fmt_age(now - st.last_poll_ts)}")
         self.row_refresh.set_sensitive(not st.polling)
         self.row_refresh.set_label("Refreshing…" if st.polling else "Refresh now")
-        d, p_, m, w = S.settings_lines(self.dpi.last, T.load_polling(),
-                                       T.load_power_minutes(), T.load_motion_wake())
-        self.row_dpi.set_label(d)
-        self.row_poll.set_label(p_)
-        self.row_power.set_label(m)
-        self.row_wake.set_label(w)
+        self.row_settings.set_label("\n".join(S.settings_lines(
+            self.dpi.last, T.load_polling(), T.load_power_minutes(), T.load_motion_wake())))
 
 
 def run(dpi_in_panel: bool = False) -> int:
