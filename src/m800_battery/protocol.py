@@ -3,8 +3,8 @@
 VERIFIED on hardware (one sample, mouse at 100%):
   query   : feature report 0x0C, 33 bytes = 0C 01 20 00 <seq> + zeros
   response: same report; byte 4 echoes seq, byte 18 = battery percent.
-UNVERIFIED (single unconfirmed source): byte 19 = charging state
-  0 discharging, 1 charging, 2 full.  Exposed as `charging_raw` only.
+Byte 19: 0 unplugged, 1 plugged (verified with the cable); 2 = full per the vendor
+application (not yet seen).  Byte 15 = sensor id, byte 21 = online flag (vendor application).
 """
 from dataclasses import dataclass
 
@@ -14,6 +14,11 @@ HEADER = bytes([REPORT_ID, 0x01, 0x20, 0x00])
 SEQ_OFFSET = 4
 PERCENT_OFFSET = 18
 CHARGING_OFFSET = 19
+SENSOR_OFFSET = 15
+ONLINE_OFFSET = 21
+# Sensor ids as the vendor application maps them (byte value -> PixArt model); ours is 0x95.
+SENSORS = {0x25: "PAW3325", 0x27: "PAW3327", 0x35: "PAW3335", 0x60: "PAW3360",
+           0x70: "PAW3370", 0x89: "PAW3389", 0x95: "PAW3395"}
 
 
 class ProtocolError(Exception):
@@ -23,8 +28,18 @@ class ProtocolError(Exception):
 @dataclass(frozen=True)
 class Reading:
     percent: int
-    charging_raw: int  # UNVERIFIED meaning, see module docstring
+    charging_raw: int   # 0 unplugged, 1 plugged/charging (verified), 2 full (vendor app, not seen)
     raw: bytes
+
+    @property
+    def sensor(self):
+        """Sensor model from byte 15 (vendor application's mapping; 0x95 -> PAW3395)."""
+        return SENSORS.get(self.raw[SENSOR_OFFSET])
+
+    @property
+    def online(self) -> bool:
+        """Byte 21 != 0: the vendor application treats this as 'mouse online'."""
+        return self.raw[ONLINE_OFFSET] != 0
 
 
 def build_query(seq: int) -> bytes:

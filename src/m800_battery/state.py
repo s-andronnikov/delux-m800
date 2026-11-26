@@ -46,9 +46,10 @@ def trusted_percent(st: State, now: float):
 
 
 def is_charging(st: State) -> bool:
-    """Reply byte 19 == 1 was seen exactly when the USB-C cable was plugged in
-    (verified both directions). "Full" (2) has never been observed."""
-    return st.charging_raw == 1
+    """Reply byte 19: 1 was seen exactly when the USB-C cable was plugged in (verified both
+    directions); 2 means "full" in the vendor application's code (never observed here).
+    Both mean "cable connected"."""
+    return st.charging_raw in (1, 2)
 
 
 def describe(st: State, now: float):

@@ -106,7 +106,8 @@ class Presentation(unittest.TestCase):
                          ("battery-level-60-charging-symbolic", "62%", "Charging: 62%"))
         self.assertEqual(S.describe(mk(100, 1), 1)[0], "battery-level-100-charged-symbolic")
         self.assertEqual(S.describe(mk(62, 0), 1)[0], "input-mouse-symbolic")
-        self.assertEqual(S.describe(mk(62, 2), 1)[0], "input-mouse-symbolic")   # 2 unverified
+        self.assertEqual(S.describe(mk(62, 2), 1)[0], "battery-level-60-charging-symbolic")  # 2 = full per vendor app
+        self.assertEqual(S.describe(mk(62, 3), 1)[0], "input-mouse-symbolic")   # unknown value
         self.assertEqual(S.describe(mk(62, 1), 11 * 60)[1], "62%?")               # stale: no charging claim
         self.assertNotIn("charging", S.describe(mk(62, 1), 11 * 60)[0])
 
@@ -175,6 +176,16 @@ class NotifierTest(unittest.TestCase):
         ev = n.feed(self.mk(S.Status.UNKNOWN))
         self.assertEqual([e[0] for e in ev], ["Mouse disconnected"])
         self.assertEqual(n.feed(self.mk(S.Status.UNKNOWN)), [])       # once per outage
+
+
+class StatusFieldsTest(unittest.TestCase):
+    def test_sensor_and_online(self):
+        from m800_battery import protocol
+        real = bytes.fromhex("0c 01 20 00 01 01 10 00 4d 38 30 32 29 01 00 95 02 ff 64 00 ff 01 00 00 37 b0 0f 22 ff f4 6f 2d 39")
+        r = protocol.parse_response(real, 1)
+        self.assertEqual((r.sensor, r.online), ("PAW3395", True))
+        off = real[:21] + b"\x00" + real[22:]
+        self.assertFalse(protocol.parse_response(off, 1).online)
 
 
 class DpiTest(unittest.TestCase):
