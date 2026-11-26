@@ -1,7 +1,9 @@
-# Give the logged-in user access to the receiver's vendor interfaces:
-#   interface 1 = battery query (feature reports), interface 2 = DPI-mode input reports.
-# Interface 0 (mouse) is NOT included. Two rules because all ATTRS keys of one rule must
-# match on the same parent device.
+# Give the logged-in user access to the receiver's HID interfaces:
+#   interface 0 = pointer reports (used only to MEASURE the polling rate),
+#   interface 1 = battery query / settings (feature reports),
+#   interface 2 = DPI-mode input reports.
+# Two-step match because all ATTRS keys of one rule must match on the same parent device.
+SUBSYSTEM=="hidraw", ATTRS{bInterfaceNumber}=="00", ENV{M800_IF}="0"
 SUBSYSTEM=="hidraw", ATTRS{bInterfaceNumber}=="01", ENV{M800_IF}="1"
 SUBSYSTEM=="hidraw", ATTRS{bInterfaceNumber}=="02", ENV{M800_IF}="2"
 SUBSYSTEM=="hidraw", ENV{M800_IF}=="?", KERNELS=="0003:248A:5B2F.*", TAG+="uaccess"
