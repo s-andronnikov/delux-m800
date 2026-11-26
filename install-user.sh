@@ -41,7 +41,7 @@ UNIT
 [Desktop Entry]
 Type=Application
 Name=Delux M800 Pro battery
-Exec=env PYTHONPATH=$HERE/src /usr/bin/python3 -m m800_battery
+Exec=env PYTHONPATH=$HERE/src /usr/bin/python3 -m m800_battery --dpi-in-panel
 X-GNOME-Autostart-enabled=true
 DESK
     echo "tray autostart installed (starts at next login). Start now with:"

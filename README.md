@@ -145,10 +145,10 @@ valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restar
 
 ## DPI in the tray
 
-The menu row `DPI: 1600 (mode 1)` appears after the first DPI-button press. To show the
-DPI next to the percentage in the top bar, start the tray with `--dpi-in-panel`
-(edit the `Exec=` line of `~/.config/autostart/m800-battery.desktop`, or rerun
-`./install-user.sh --tray` after adding the flag in that script). Reading interface 2
+The menu row `DPI: 1600 (mode 1)` appears after the first DPI-button press. The
+autostart entry made by `./install-user.sh --tray` already starts the tray with
+`--dpi-in-panel`, which shows the DPI next to the percentage in the top bar (remove the
+flag from the `Exec=` line of `~/.config/autostart/m800-battery.desktop` to hide it). Reading interface 2
 needs the updated udev rule: rerun `sudo ./install.sh` (then replug the receiver or
 reboot, `udevadm trigger` alone may not refresh the access list of an open device).
 
