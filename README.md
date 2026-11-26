@@ -93,6 +93,16 @@ PYTHONPATH=$PWD/src python3 -m m800_battery &
 If a previous prototype is still running, stop it first (Ctrl+C in its terminal).
 If the old `uhid_battery_proto*.py` prototype is running, stop it (it uses another device).
 
+## Known behaviour
+
+* The mouse is polled every 60 s (`INTERVAL` in `poller.py`), so plugging or unplugging
+  the cable shows up with a delay of up to a minute. Observed: after unplugging,
+  `charging=False` reached the service at the next poll and sysfs went to `Discharging`.
+  A shorter interval (e.g. 15 s) is possible but its effect on the mouse's battery life
+  was not measured.
+* Kernel 7.0 maps the virtual Charging bit to `/sys/class/power_supply/hid-*/status`
+  (`Charging` / `Discharging`, verified). UPower may still say `fully-charged` at 100%.
+
 ## Updating
 
 Client and service must be updated together, **service first**: a new client sends
