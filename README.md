@@ -1,0 +1,167 @@
+# m800-battery
+
+Shows the battery of a **Delux M800 Pro** (2.4 GHz receiver, USB `248a:5b2f`) on
+Ubuntu 26.04 / GNOME 50 (Wayland), in two ways:
+
+1. **Native**: the battery appears in *Settings -> Power* and GNOME's low-battery
+   notifications, through UPower (type "mouse").
+2. **Tray icon** (optional): percent in the top bar, with a diagnostics menu.
+
+> Status: written and unit-tested; the root service path (`/dev/uhid`) has been
+> exercised only through a prototype. Treat everything below as a draft that needs
+> human review before wider use. Review `install.sh` and `src/m800_battery/uhidd.py`
+> before running anything with sudo.
+
+## Architecture
+
+```
+mouse --2.4GHz--> receiver --USB--> /dev/hidrawN (iface 1)
+                                        |  (as your user, udev "uaccess")
+                          m800-battery (tray or --headless)  polls every 60 s
+                                        |  one number 0..100, unix datagram
+                          /run/m800-battery/m800.sock
+                                        |
+                          m800-batteryd (root, hardened systemd service)
+                                        |  /dev/uhid: virtual HID mouse w/ Battery Strength
+                          kernel power_supply -> UPower -> GNOME Settings
+```
+
+* The **only** thing ever written to the mouse is the one verified query packet
+  (`src/m800_battery/device.py`, enforced by a test).
+* The root service accepts **only** a number 0..100, **only** from the allowed UID
+  (checked via `SCM_CREDENTIALS`). The virtual device declares a mouse so UPower
+  classifies it as one, but only all-zero motion/button reports are ever sent.
+* No value yet -> no virtual device exists. No value for 15 min -> it is removed.
+  Unknown is never shown as 0% or 100%.
+
+## What is verified and what is not
+
+Verified on hardware (one mouse, first revision):
+
+* Receiver exposes 3 hidraw nodes; interface 1 has vendor feature report `0x0C`.
+* Query: `SET_FEATURE 0C 01 20 00 <seq> 00...` (33 bytes), then `GET_FEATURE 0C`.
+* Reply byte 18 = battery percent (observed 100, mouse fully charged).
+* A repeated `seq` can produce an empty reply (header+seq echoed, zero payload), so
+  `seq` starts from a time-derived value and increments. An empty reply is treated
+  as "unknown", never 0%.
+* A virtual HID device with a Battery Strength usage becomes a UPower device;
+  declaring a mouse makes UPower report type 5 (mouse). Touchpad kept working.
+
+**Not verified** (do not rely on it):
+
+* Reply byte 19 as charging state (`0` discharging, `1` charging, `2` full) comes from
+  one unconfirmed web source. The UI hides it. To confirm: plug the cable in and
+  compare `--once` output.
+* Meaning of other reply bytes. Observations: bytes 8-11 are ASCII `M802`;
+  byte 21 was seen as both `01` and `00`; bytes 24-32 are constant. DPI: unknown.
+  `notes/dpi1600.txt` is a baseline at 1600 DPI for a before/after comparison.
+* That GNOME 50's top bar cannot show peripheral batteries natively: checked in
+  `ui/status/system.js` (it binds to UPower `DisplayDevice` only), so the top bar
+  needs the tray icon or a Shell extension.
+* Behaviour when the mouse is off/asleep (expected: empty reply -> "unknown").
+* The GET_REPORT-based startup (device created only after the first value) is
+  designed to avoid UPower skipping a device that has no data yet; the earlier
+  prototype needed `systemctl restart upower`. Verify per "Verify" below.
+
+## Requirements
+
+* Ubuntu 26.04, GNOME Shell with the `ubuntu-appindicators` extension (default).
+* `sudo apt install gir1.2-ayatanaappindicator3-0.1` (tray icon only).
+* Python 3 with PyGObject (preinstalled on Ubuntu desktop).
+
+## Install
+
+```bash
+cd ~/tmp/m800-battery-prod            # keep the repo here; user units point into it
+python3 -I -m unittest discover -s tests          # sanity check, no hardware needed
+
+sudo ./install.sh                     # root part: udev rule, uhid autoload, service
+./install-user.sh --tray              # tray icon (autostart at login), OR
+./install-user.sh --headless          # no tray, background feeder only
+```
+
+Use **one** of `--tray` / `--headless` (both poll the mouse). For `--tray`, start it now:
+
+```bash
+PYTHONPATH=$PWD/src python3 -m m800_battery &
+```
+
+If a previous prototype is still running, stop it first (Ctrl+C in its terminal).
+If the old `uhid_battery_proto*.py` prototype is running, stop it (it uses another device).
+
+## Verify
+
+```bash
+PYTHONPATH=src python3 -m m800_battery --once       # {"status":"OK","percent":...}
+systemctl status m800-batteryd                      # active (running)
+journalctl -u m800-batteryd -n 20 --no-pager        # "device created, battery=NN%"
+upower -e | grep -i m800                            # a battery_hid_... path
+upower -i "$(upower -e | grep -i m800)"             # percentage, model Delux M800 Pro
+gdbus call --system --dest org.freedesktop.UPower \
+  --object-path "$(upower -e | grep -i m800)" \
+  --method org.freedesktop.DBus.Properties.Get org.freedesktop.UPower.Device Type
+# expect (<uint32 5>,)  = mouse
+```
+
+Then open *Settings -> Power* and look for "Delux M800 Pro".
+
+If `upower -e` does not list it although `/sys/class/power_supply/hid-*` exists with a
+valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restart upower`
+(and please report it, the service is meant to avoid this).
+
+## Useful commands
+
+```bash
+ls /sys/class/power_supply/                     # hid-m800pro-battery-battery appears (name: hid-<uniq>-battery; not yet confirmed)
+cat /sys/class/power_supply/hid-*/capacity
+systemctl --user status m800-battery            # headless feeder
+sudo systemctl restart m800-batteryd
+sudo journalctl -u m800-batteryd -f             # watch accepted/rejected datagrams
+ls -l /dev/hidraw*                              # the vendor node has a "+" (ACL)
+getfacl /dev/hidraw3 | grep user:               # your user listed
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause / check |
+|---|---|
+| `--once` prints `NO_DEVICE` | receiver unplugged; `lsusb \| grep 248a` |
+| `--once` prints `ERROR ... Permission` | udev rule not applied: `sudo udevadm trigger --subsystem-match=hidraw`, replug the receiver |
+| `--once` prints `no valid reply` | mouse asleep/off; move it, retry |
+| Service refuses to start | `M800_ALLOWED_UIDS` empty; rerun `sudo ./install.sh` from your user |
+| Tray shows `--`/no number | state is "unknown" by design; open the menu -> Diagnostics |
+| Nothing in Settings -> Power | see Verify; check `journalctl -u m800-batteryd`, UPower restart |
+| `ImportError AyatanaAppIndicator3` | `sudo apt install gir1.2-ayatanaappindicator3-0.1` |
+
+## Uninstall
+
+```bash
+./install-user.sh --remove
+sudo ./uninstall.sh
+```
+
+## Security notes
+
+* `install.sh` grants your user ACL access to **one** hidraw node (receiver interface 1)
+  and creates a root service. Review `packaging/m800-batteryd.service` (sandboxing).
+* The service never gives users `/dev/uhid`. It cannot create keyboards: the
+  descriptor has no keyboard usages (covered by a test).
+* Any process running as the allowed user can send a number to the socket, which only
+  changes the displayed percentage.
+
+## Development
+
+```bash
+python3 -I -m unittest discover -s tests
+PYTHONPATH=src python3 -m m800_battery --once
+```
+
+Layout: `protocol.py` (pure), `discovery.py`, `device.py` (only module with ioctl),
+`state.py`, `poller.py`, `tray.py`, `bridge.py` (client), `uhidd.py` (root service).
+
+## Open items
+
+* DPI is not decoded (see "Not verified").
+* Charging state unconfirmed.
+* Optional: a GNOME Shell extension reading the UPower device for a native-looking
+  top-bar item.

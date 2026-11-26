@@ -1,0 +1,138 @@
+import os, sys, tempfile, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from m800_battery import protocol, device, discovery
+from m800_battery.protocol import ProtocolError
+
+REAL = bytes.fromhex("0c 01 20 00 01 01 10 00 4d 38 30 32 29 01 00 95 02 ff 64 00 ff 01 00 00 37 b0 0f 22 ff f4 6f 2d 39")
+
+
+class Protocol(unittest.TestCase):
+    def test_query_fixed_shape_all_seq(self):
+        for s in range(256):
+            q = protocol.build_query(s)
+            self.assertEqual(len(q), 33)
+            self.assertEqual(q[:4], bytes([0x0C, 1, 0x20, 0]))
+            self.assertEqual(q[4], s)
+            self.assertEqual(q[5:], bytes(28))
+
+    def test_parse_real_sample(self):
+        r = protocol.parse_response(REAL, 1)
+        self.assertEqual((r.percent, r.charging_raw), (100, 0))
+
+    def test_bad_replies(self):
+        cases = [
+            (REAL, 2),                                    # stale seq
+            (REAL[:30], 1),                               # short
+            (bytes(33), 1),                               # all zero
+            (REAL[:5] + bytes(28), 1),                    # empty payload -> never 0%
+            (REAL[:18] + b"\x65" + REAL[19:], 1),         # percent > 100
+        ]
+        for buf, seq in cases:
+            with self.assertRaises(ProtocolError):
+                protocol.parse_response(buf, seq)
+
+
+class DeviceTest(unittest.TestCase):
+    def make(self, replies):
+        calls = []
+        def ioctl(fd, req, buf, mut=False):
+            calls.append((req, bytes(buf)))
+            if req == device.HIDIOCGFEATURE:
+                buf[:] = replies.pop(0)
+            return 33
+        d = device.Device("/dev/x", ioctl=ioctl, opener=lambda p, f: 7,
+                          closer=lambda fd: None, sleep=lambda s: None)
+        d._seq = 0  # next seq == 1, matches REAL
+        return d, calls
+
+    def test_only_one_write_and_gets(self):
+        d, calls = self.make([bytes(33), REAL])
+        r = d.read_battery()
+        self.assertEqual(r.percent, 100)
+        sets = [c for c in calls if c[0] == device.HIDIOCSFEATURE]
+        self.assertEqual(len(sets), 1)
+        self.assertEqual(sets[0][1], protocol.build_query(1))
+
+    def test_no_valid_reply(self):
+        d, _ = self.make([bytes(33)] * 10)
+        with self.assertRaises(device.DeviceError):
+            d.read_battery()
+
+    def test_ioctl_write_only_in_device_module(self):
+        src = os.path.join(os.path.dirname(__file__), "..", "src", "m800_battery")
+        hits = []
+        for f in os.listdir(src):
+            if f.endswith(".py") and "HIDIOCSFEATURE" in open(os.path.join(src, f)).read():
+                hits.append(f)
+        self.assertEqual(hits, ["device.py"])
+
+
+class Discovery(unittest.TestCase):
+    def test_finds_interface_1_with_renumbering(self):
+        with tempfile.TemporaryDirectory() as t:
+            sysr = os.path.join(t, "class", "hidraw"); os.makedirs(sysr)
+            for n, iface in (("hidraw5", "00"), ("hidraw7", "01")):
+                usb = os.path.join(t, "dev", f"usb-{iface}"); hid = os.path.join(usb, "hid")
+                os.makedirs(hid)
+                open(os.path.join(usb, "bInterfaceNumber"), "w").write(iface + "\n")
+                open(os.path.join(hid, "uevent"), "w").write("HID_ID=0003:0000248A:00005B2F\n")
+                os.makedirs(os.path.join(sysr, n))
+                os.symlink(hid, os.path.join(sysr, n, "device"))
+            self.assertEqual(discovery.find_hidraw(sysr, "/dev"), "/dev/hidraw7")
+
+    def test_none(self):
+        self.assertIsNone(discovery.find_hidraw("/nonexistent"))
+
+
+class Presentation(unittest.TestCase):
+    def test_unknown_never_a_number(self):
+        from m800_battery import state as S
+        for status in (S.Status.UNKNOWN, S.Status.ERROR, S.Status.NO_DEVICE, S.Status.NO_PERMISSION):
+            st = S.State(status=status, percent=0)
+            self.assertEqual(S.describe(st, 100.0)[1], "")
+
+    def test_fresh_stale_dropped(self):
+        from m800_battery import state as S
+        st = S.State(status=S.Status.OK, percent=85, last_ok_ts=0.0)
+        self.assertEqual(S.describe(st, 10)[1], "85%")
+        self.assertEqual(S.describe(st, 11 * 60)[1], "85%?")
+        self.assertEqual(S.describe(st, 31 * 60)[1], "")
+        self.assertIsNotNone(S.last_known_line(st, 31 * 60))
+
+    def test_low_icons(self):
+        from m800_battery import state as S
+        mk = lambda p: S.State(status=S.Status.OK, percent=p, last_ok_ts=0.0)
+        self.assertEqual(S.describe(mk(20), 1)[0], "battery-level-20-symbolic")
+        self.assertEqual(S.describe(mk(10), 1)[0], "battery-level-10-symbolic")
+        self.assertEqual(S.describe(mk(50), 1)[0], "input-mouse-symbolic")
+
+
+class PollerTest(unittest.TestCase):
+    def test_poll_states(self):
+        from m800_battery import state as S, poller
+        from m800_battery.device import NoReplyError, DeviceError
+        from m800_battery.protocol import Reading
+        class Dev:
+            def __init__(s, path): pass
+            def read_battery(s): return nxt.pop(0)
+        def fac(path):
+            d = Dev(path)
+            return d
+        out = []
+        class D2(Dev):
+            def read_battery(s):
+                v = nxt.pop(0)
+                if isinstance(v, Exception): raise v
+                return v
+        nxt = [Reading(80, 0, b"x"), NoReplyError("x"), DeviceError("boom")]
+        p = poller.Poller(lambda st: None, finder=lambda: "/dev/h", device_factory=D2)
+        self.assertEqual(p.poll_once().status, S.Status.OK)
+        self.assertEqual(p.poll_once().status, S.Status.UNKNOWN)
+        self.assertEqual(p.state.percent, 80)           # last good kept
+        self.assertEqual(p.poll_once().status, S.Status.ERROR)
+        p2 = poller.Poller(lambda st: None, finder=lambda: None)
+        self.assertEqual(p2.poll_once().status, S.Status.NO_DEVICE)
+
+
+if __name__ == "__main__":
+    unittest.main()

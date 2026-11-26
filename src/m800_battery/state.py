@@ -1,0 +1,71 @@
+"""Single source of truth + pure presentation logic (no GTK imports)."""
+from dataclasses import dataclass, field
+from enum import Enum
+
+STALE_AFTER = 10 * 60       # show "85%?" after this
+DROP_AFTER = 30 * 60        # forget last good value after this
+
+
+class Status(Enum):
+    OK = "ok"
+    UNKNOWN = "unknown"        # receiver found, mouse gave no valid data
+    NO_DEVICE = "no_device"
+    NO_PERMISSION = "no_permission"
+    ERROR = "error"
+
+
+@dataclass
+class State:
+    status: Status = Status.UNKNOWN
+    percent: int | None = None
+    charging_raw: int | None = None
+    last_ok_ts: float | None = None
+    last_poll_ts: float | None = None
+    polling: bool = False
+    error: str = ""
+    raw_history: list = field(default_factory=list)   # (ts, hex) newest last, max 5
+
+
+def fmt_age(seconds: float) -> str:
+    s = int(seconds)
+    if s < 5:
+        return "just now"
+    if s < 60:
+        return f"{s} s ago"
+    if s < 3600:
+        return f"{s // 60} min ago"
+    return "over 1 h ago"
+
+
+def trusted_percent(st: State, now: float):
+    """A number only when status is OK and the value is fresh. Never otherwise."""
+    if st.status is Status.OK and st.percent is not None and st.last_ok_ts is not None \
+            and 0 <= st.percent <= 100 and now - st.last_ok_ts <= DROP_AFTER:
+        return st.percent
+    return None
+
+
+def describe(st: State, now: float):
+    """-> (icon, panel_label, status_line). Label is '' whenever no trusted number."""
+    pct = trusted_percent(st, now)
+    if pct is not None:
+        stale = now - st.last_ok_ts > STALE_AFTER
+        label = f"{pct}%" + ("?" if stale else "")
+        if pct <= 10:
+            return "battery-level-10-symbolic", label, f"Battery critically low: {pct}%"
+        if pct <= 20:
+            return "battery-level-20-symbolic", label, f"Battery low: {pct}%"
+        return "input-mouse-symbolic", label, f"Battery {pct}%" + (" (stale)" if stale else "")
+    if st.status is Status.NO_DEVICE:
+        return "battery-missing-symbolic", "", "Receiver not found. Plug in the USB receiver."
+    if st.status is Status.NO_PERMISSION:
+        return "dialog-warning-symbolic", "", "No permission to access the device."
+    if st.status is Status.ERROR:
+        return "dialog-error-symbolic", "", f"Can't read the mouse. {st.error}".strip()
+    return "input-mouse-symbolic", "", "Battery unknown. The mouse may be asleep or off."
+
+
+def last_known_line(st: State, now: float):
+    if st.percent is not None and st.last_ok_ts is not None and trusted_percent(st, now) is None:
+        return f"Last known: {st.percent}% ({fmt_age(now - st.last_ok_ts)})"
+    return None
