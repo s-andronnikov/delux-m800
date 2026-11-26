@@ -2,6 +2,7 @@
 import logging
 import os
 import signal
+import threading
 import time
 
 import gi
@@ -15,6 +16,9 @@ from gi.repository import Gdk, GLib, Gtk, Notify
 from . import state as S
 from .bridge import send_percent
 from .notifier import Notifier
+from . import settings as T
+from .device import Device, DeviceError
+from .discovery import find_hidraw
 from .dpi import DpiReader
 from .poller import Poller
 
@@ -60,6 +64,7 @@ class Tray:
         self.row_dpi = self._item("DPI: …")
         self.menu.append(Gtk.SeparatorMenuItem())
         self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
+        self._item("DPI settings…", True, lambda *_: self._open_dpi_dialog())
         diag = Gtk.MenuItem(label="Diagnostics")
         sub = Gtk.Menu()
         diag.set_submenu(sub)
@@ -85,6 +90,89 @@ class Tray:
 
     def _copy_diag(self, *_):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self._diag_text(), -1)
+
+    # -- DPI settings dialog (writes the verified 01 05 table) ---------------
+    def _open_dpi_dialog(self):
+        if getattr(self, "_dpi_dialog", None):
+            self._dpi_dialog.present()
+            return
+        prof = T.load()
+        dlg = Gtk.Dialog(title="DPI settings — Delux M800 Pro")
+        self._dpi_dialog = dlg
+        dlg.set_resizable(False)
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Apply", Gtk.ResponseType.OK)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_border_width(12)
+        note = Gtk.Label(label="The mouse cannot report its settings. The values below are what this "
+                               "app applied last (defaults on first run).\nFirst time: make them match "
+                               "your mouse, then Apply.")
+        note.set_line_wrap(True)
+        note.set_xalign(0)
+        box.pack_start(note, False, False, 0)
+        grid = Gtk.Grid(column_spacing=12, row_spacing=6)
+        checks, spins = [], []
+        for i, colour in enumerate(T.LED_COLOURS):
+            chk = Gtk.CheckButton(label=f"Level {i + 1} · {colour}")
+            chk.set_active(bool(prof.mask >> i & 1))
+            spin = Gtk.SpinButton.new_with_range(T.MIN_DPI, T.MAX_DPI, T.STEP)
+            spin.set_value(prof.dpis[i])
+            grid.attach(chk, 0, i, 1, 1)
+            grid.attach(spin, 1, i, 1, 1)
+            grid.attach(Gtk.Label(label="DPI"), 2, i, 1, 1)
+            checks.append(chk)
+            spins.append(spin)
+        box.pack_start(grid, False, False, 0)
+        err = Gtk.Label(label="")
+        err.set_xalign(0)
+        box.pack_start(err, False, False, 0)
+        box.show_all()
+
+        def on_response(d, resp):
+            if resp != Gtk.ResponseType.OK:
+                self._dpi_dialog = None
+                d.destroy()
+                return
+            try:
+                new = T.apply_edit(prof, [c.get_active() for c in checks],
+                                   [int(sp.get_value()) for sp in spins],
+                                   self.dpi.last.slot if self.dpi.last else None)
+            except T.SettingsError as e:
+                err.set_text(str(e))
+                return
+            path = find_hidraw()
+            if path is None:
+                err.set_text("Receiver not found.")
+                return
+            d.set_sensitive(False)
+            threading.Thread(target=self._write_dpi, args=(path, new, d), daemon=True).start()
+
+        dlg.connect("response", on_response)
+        dlg.connect("destroy", lambda *_: setattr(self, "_dpi_dialog", None))
+        dlg.show()
+
+    def _write_dpi(self, path, new, dlg):
+        try:
+            pkt = Device(path).write_dpi_table(new)
+            T.save(new)
+            with open(os.path.join(os.path.expanduser("~"), ".local", "state", "m800-battery",
+                                   "writes.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')} 01 05 {pkt.hex(' ')}\n")
+            msg = "DPI settings applied."
+        except (DeviceError, OSError) as e:
+            msg = f"Could not apply: {e}"
+
+        def done():
+            n = Notify.Notification.new(APP, msg, "input-mouse-symbolic")
+            try:
+                n.show()
+            except GLib.Error:
+                pass
+            if self._dpi_dialog is not None:
+                self._dpi_dialog.destroy()
+            return False
+        GLib.idle_add(done)
 
     def _on_update(self):
         st0 = self.poller.state

@@ -143,6 +143,25 @@ If `upower -e` does not list it although `/sys/class/power_supply/hid-*` exists 
 valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restart upower`
 (and please report it, the service is meant to avoid this).
 
+## Changing DPI settings
+
+The mouse cannot report its settings, so the app keeps `~/.config/m800-battery/profile.json`
+("what was applied last", defaults on first run). Before the first Apply make the profile
+match your mouse (which levels are enabled, their DPI), otherwise the defaults (all five
+levels) are written.
+
+* Tray menu -> **DPI settings…**: enable/disable the five levels (fixed LED colours: red,
+  green, blue, pink, yellow) and set each DPI (multiples of 50, 50..12800), then Apply.
+* CLI (dry run unless `--apply`):
+  ```bash
+  PYTHONPATH=src python3 -m m800_battery --show-profile
+  PYTHONPATH=src python3 -m m800_battery --set-dpi 400,800,1600,3200,5000 --enable 2,3 --current 2 --apply
+  ```
+* The packet (`01 05`) was verified on hardware (docs/protocol.md 4.2). Every write is logged to
+  `~/.local/state/m800-battery/writes.log`. The active level written is taken from the last DPI
+  button event, so a write should not switch the mode (the nibble's effect was only tested with
+  the mode that was active).
+
 ## DPI in the tray
 
 The menu row `DPI: 1600 (mode 1)` appears after the first DPI-button press. The

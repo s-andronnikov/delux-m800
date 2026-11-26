@@ -80,3 +80,23 @@ def save(p: DpiProfile, path: str = PROFILE_PATH) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         json.dump({"dpis": list(p.dpis), "mask": p.mask, "current": p.current}, f)
+
+
+def infer_current(profile: DpiProfile, last_slot):
+    """Active level to put into a write: the level of the last DPI-button event (slot among
+    the *enabled* levels, so it is interpreted with the mask the mouse has now), else the
+    stored one. Never returns a disabled level."""
+    lv = profile.level_of_slot(last_slot) if last_slot else None
+    return lv if lv is not None else profile.current
+
+
+def apply_edit(profile: DpiProfile, enabled, dpis, last_slot) -> DpiProfile:
+    """New profile from dialog values. `enabled` is a list of 5 bools, `dpis` a list of 5 ints.
+    The active level is taken from the mouse's last reported slot (interpreted with the OLD mask);
+    if that level is now disabled, the first enabled level becomes active."""
+    cur = infer_current(profile, last_slot)
+    mask = sum(1 << i for i, e in enumerate(enabled) if e)
+    new = DpiProfile(tuple(int(d) for d in dpis), mask, cur)
+    if mask and not (mask >> cur & 1):
+        new = new.with_current(new.enabled_levels()[0])
+    return new.validate()

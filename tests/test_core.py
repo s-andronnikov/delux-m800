@@ -247,6 +247,19 @@ class SettingsTest(unittest.TestCase):
         p = T.DpiProfile(T.DEFAULT_DPI, 0x0C, 2)
         self.assertEqual([p.level_of_slot(1), p.level_of_slot(2), p.level_of_slot(3)], [2, 3, None])
 
+    def test_infer_current_and_apply_edit(self):
+        from m800_battery import settings as T
+        old = T.DpiProfile(T.DEFAULT_DPI, 0x0C, 2)
+        self.assertEqual(T.infer_current(old, 2), 3)          # slot 2 of levels [2,3] -> level 3
+        self.assertEqual(T.infer_current(old, None), 2)       # unknown -> stored
+        self.assertEqual(T.infer_current(old, 9), 2)          # out of range -> stored
+        new = T.apply_edit(old, [False, False, True, True, False], [400, 800, 1700, 3200, 5000], 2)
+        self.assertEqual((new.mask, new.current, new.dpis[2]), (0x0C, 3, 1700))
+        new = T.apply_edit(old, [True, False, False, True, False], T.DEFAULT_DPI, 1)
+        self.assertEqual((new.mask, new.current), (0x09, 0))   # level 2 disabled -> first enabled
+        with self.assertRaises(T.SettingsError):
+            T.apply_edit(old, [False] * 5, T.DEFAULT_DPI, 1)    # nothing enabled
+
     def test_load_save_roundtrip_and_bad_file(self):
         import tempfile
         from m800_battery import settings as T
