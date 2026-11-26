@@ -80,3 +80,15 @@ def last_known_line(st: State, now: float):
     if st.percent is not None and st.last_ok_ts is not None and trusted_percent(st, now) is None:
         return f"Last known: {st.percent}% ({fmt_age(now - st.last_ok_ts)})"
     return None
+
+
+def fmt_dpi(ev, ts, now, available: bool, session_start: float) -> str:
+    """Menu text for the DPI row. `ev` is a dpi.DpiEvent or None. The DPI decode is an
+    unconfirmed hypothesis (see dpi.py), so the row says so until verified."""
+    if ev is None:
+        return ("DPI: press the DPI button to detect" if available
+                else "DPI: no access to the receiver (see README)")
+    text = f"DPI: {ev.dpi} (mode {ev.slot})"
+    if ts is not None and ts < session_start:
+        text += f" · last seen {fmt_age(now - ts)}"
+    return text

@@ -177,5 +177,45 @@ class NotifierTest(unittest.TestCase):
         self.assertEqual(n.feed(self.mk(S.Status.UNKNOWN)), [])       # once per outage
 
 
+class DpiTest(unittest.TestCase):
+    R1 = bytes.fromhex("05 06 01 04 01 1f 00 1f 00 00 00 00 00 00 00 00 ff 01 f1 01 53 ff 00 ff 37 b0 0f 22 ff f4 6f 2d 39")
+    R2 = bytes.fromhex("05 06 01 04 02 3f 00 3f 00 00 00 00 00 00 00 00 ff 01 f1 01 53 ff 00 ff 37 b0 0f 22 ff f4 6f 2d 39")
+
+    def test_decode_observed_reports(self):
+        from m800_battery import dpi
+        a, b = dpi.decode(self.R1), dpi.decode(self.R2)
+        self.assertEqual((a.slot, a.dpi_x, a.dpi_y), (1, 1600, 1600))
+        self.assertEqual((b.slot, b.dpi_x, b.dpi_y), (2, 3200, 3200))
+
+    def test_rejects_garbage(self):
+        from m800_battery import dpi
+        for bad in (b"", self.R1[:6], bytes([9]) + self.R1[1:], self.R1[:4] + b"\x00" + self.R1[5:],
+                    self.R1[:2] + b"\x02" + self.R1[3:]):          # wrong header
+            with self.assertRaises(dpi.DpiDecodeError):
+                dpi.decode(bad)
+
+    def test_reader_handles_and_persists(self):
+        import json, tempfile
+        from m800_battery import dpi
+        got = []
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "s", "dpi.json")
+            r = dpi.DpiReader(got.append, finder=lambda: None, state_file=f)
+            self.assertIsNone(r.last)
+            self.assertIsNone(r.handle(b"junk"))
+            ev = r.handle(self.R2, now=100.0)
+            self.assertEqual(ev.dpi, 3200)
+            r2 = dpi.DpiReader(lambda e: None, finder=lambda: None, state_file=f)
+            self.assertEqual((r2.last.dpi, r2.last_ts), (3200, 100.0))
+
+    def test_fmt_dpi(self):
+        from m800_battery import dpi, state as S
+        ev = dpi.decode(self.R1)
+        self.assertIn("press the DPI button", S.fmt_dpi(None, None, 1, True, 0))
+        self.assertIn("no access", S.fmt_dpi(None, None, 1, False, 0))
+        self.assertEqual(S.fmt_dpi(ev, 50.0, 60.0, True, 10.0), "DPI: 1600 (mode 1)")
+        self.assertIn("last seen", S.fmt_dpi(ev, 5.0, 65.0, True, 10.0))
+
+
 if __name__ == "__main__":
     unittest.main()

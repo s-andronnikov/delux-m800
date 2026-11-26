@@ -5,7 +5,8 @@ HID_ID = "0003:0000248A:00005B2F"
 INTERFACE = "01"
 
 
-def find_hidraw(sys_root: str = "/sys/class/hidraw", dev_root: str = "/dev"):
+def find_hidraw(sys_root: str = "/sys/class/hidraw", dev_root: str = "/dev",
+                interface: str = INTERFACE):
     try:
         names = sorted(os.listdir(sys_root))
     except OSError:
@@ -19,6 +20,6 @@ def find_hidraw(sys_root: str = "/sys/class/hidraw", dev_root: str = "/dev"):
                 iface = f.read().strip()
         except (OSError, IndexError):
             continue
-        if ids and ids[0].upper() == HID_ID and iface == INTERFACE:
+        if ids and ids[0].upper() == HID_ID and iface == interface:
             return os.path.join(dev_root, name)
     return None

@@ -14,6 +14,7 @@ from gi.repository import Gdk, GLib, Gtk, Notify
 from . import state as S
 from .bridge import send_percent
 from .notifier import Notifier
+from .dpi import DpiReader
 from .poller import Poller
 
 log = logging.getLogger("m800")
@@ -21,7 +22,7 @@ APP = "Delux M800 Pro"
 
 
 class Tray:
-    def __init__(self):
+    def __init__(self, dpi_in_panel: bool = False):
         Notify.init(APP)
         self.ind = AppIndicator.Indicator.new(
             "m800-battery", "input-mouse-symbolic",
@@ -29,8 +30,14 @@ class Tray:
         self.ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.notifier = Notifier()
         self._build_menu()
+        self.dpi_in_panel = dpi_in_panel
+        self.session_start = time.time()
+        self.dpi = DpiReader(lambda ev: GLib.idle_add(self._render),
+                             state_file=os.path.join(os.path.expanduser('~'), '.local', 'state',
+                                                     'm800-battery', 'dpi.json'))
         self.poller = Poller(lambda st: GLib.idle_add(self._on_update))
         self.poller.start()
+        self.dpi.start()
         GLib.timeout_add_seconds(1, self._tick)
         self._render()
 
@@ -49,7 +56,7 @@ class Tray:
         self.row_age = self._item("Not updated yet")
         self.row_known = self._item("")
         self.menu.append(Gtk.SeparatorMenuItem())
-        self._item("DPI: not available yet")
+        self.row_dpi = self._item("DPI: …")
         self.menu.append(Gtk.SeparatorMenuItem())
         self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
         diag = Gtk.MenuItem(label="Diagnostics")
@@ -101,7 +108,9 @@ class Tray:
         st, now = self.poller.state, time.time()
         icon, label, line = S.describe(st, now)
         self.ind.set_icon_full(icon, line)
-        self.ind.set_label(label, "100%?")
+        if self.dpi_in_panel and label and self.dpi.last is not None:
+            label = f"{label} · {self.dpi.last.dpi}"
+        self.ind.set_label(label, "100% · 26000")
         self.row_batt.set_label(line if S.trusted_percent(st, now) is None else
                                 f"Battery  {label}")
         known = S.last_known_line(st, now)
@@ -116,12 +125,14 @@ class Tray:
                                 f" · Last poll: {st.status.value}")
         self.row_raw.set_label("Raw response: " + (st.raw_history[-1][1] if st.raw_history
                                                     else "No response yet"))
+        self.row_dpi.set_label(S.fmt_dpi(self.dpi.last, self.dpi.last_ts, now,
+                                         self.dpi.available, self.session_start))
         self.row_err.set_label("Last error: " + (st.error or "none"))
 
 
-def run() -> int:
+def run(dpi_in_panel: bool = False) -> int:
     logging.basicConfig(level=logging.INFO)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    Tray()
+    Tray(dpi_in_panel=dpi_in_panel)
     Gtk.main()
     return 0

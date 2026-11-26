@@ -30,6 +30,8 @@ def run_headless() -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="m800-battery")
     ap.add_argument("--once", action="store_true", help="read once, print JSON, exit")
+    ap.add_argument("--dpi-in-panel", action="store_true",
+                    help="show the DPI next to the percentage in the top bar")
     ap.add_argument("--headless", action="store_true",
                     help="no tray: poll the mouse and feed the m800-batteryd service")
     args = ap.parse_args(argv)
@@ -49,7 +51,7 @@ def main(argv=None) -> int:
     if args.headless:
         return run_headless()
     from .tray import run  # needs AppIndicator typelib
-    return run()
+    return run(dpi_in_panel=args.dpi_in_panel)
 
 
 if __name__ == "__main__":

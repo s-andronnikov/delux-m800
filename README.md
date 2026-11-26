@@ -56,6 +56,14 @@ Verified on hardware (one mouse, first revision):
 * Reply byte 16 was `02`, then `01` with the cable, and stayed `01` after unplugging, so
   it is NOT tied to the cable. Its meaning is unknown (the "connection mode" guess was
   not supported by the data).
+* DPI mode (read-only, passive): input report id 5 on receiver interface 2 (`hidraw`
+  node with interface number 02) is sent when the DPI button is pressed (never
+  periodically). Decode: byte 4 = mode slot (1-based among enabled modes), bytes 5 and 7 =
+  `DPI/50 - 1`. Confirmed on two points only: `1f -> 1600` and `3f -> 3200`
+  (user-reported: blue = 1600, pink = 3200). Other values are an extrapolation; one byte
+  covers up to 12800 DPI, byte 6 probably holds the high bits (hypothesis). Because the
+  mouse sends nothing until the first press, the DPI row says "press the DPI button to
+  detect" after a start; the last seen value is kept in `~/.local/state/m800-battery/dpi.json`.
 * Meaning of other reply bytes. Observations: bytes 8-11 are ASCII `M802`;
   byte 21 was seen as both `01` and `00`; bytes 24-32 are constant. DPI: unknown.
   `notes/dpi1600.txt` is a baseline at 1600 DPI for a before/after comparison.
@@ -134,6 +142,15 @@ Then open *Settings -> Power* and look for "Delux M800 Pro".
 If `upower -e` does not list it although `/sys/class/power_supply/hid-*` exists with a
 valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restart upower`
 (and please report it, the service is meant to avoid this).
+
+## DPI in the tray
+
+The menu row `DPI: 1600 (mode 1)` appears after the first DPI-button press. To show the
+DPI next to the percentage in the top bar, start the tray with `--dpi-in-panel`
+(edit the `Exec=` line of `~/.config/autostart/m800-battery.desktop`, or rerun
+`./install-user.sh --tray` after adding the flag in that script). Reading interface 2
+needs the updated udev rule: rerun `sudo ./install.sh` (then replug the receiver or
+reboot, `udevadm trigger` alone may not refresh the access list of an open device).
 
 ## Useful commands
 
