@@ -53,30 +53,43 @@ def is_charging(st: State) -> bool:
     return st.charging_raw in (1, 2)
 
 
+ICON_MOUSE = "input-mouse-symbolic"
+ICON_MOON = "weather-clear-night-symbolic"          # asleep
+ICON_CRITICAL = "battery-caution-symbolic"           # <= 10 %
+ICON_LOW = "battery-level-20-symbolic"               # <= 20 %
+ICON_CHARGED = "object-select-symbolic"             # plugged in and full: a check mark
+
+
 def describe(st: State, now: float):
-    """-> (icon, panel_label, status_line). Label is '' whenever no trusted number."""
+    """-> (icon, panel_label, status_line) using stock Adwaita symbolic icons.
+    The label is the number whenever a trusted reading exists (also while asleep), "—" when the mouse
+    does not answer, empty for the receiver/permission/error states.
+    Priority: cable (charging/charged) > critical > low > asleep > normal."""
     pct = trusted_percent(st, now)
     if pct is not None:
         stale = now - st.last_ok_ts > STALE_AFTER
         label = f"{pct}%" + ("?" if stale else "")
         if is_charging(st) and not stale:
             if pct >= 100:
-                return "battery-level-100-charged-symbolic", label, "Plugged in: 100%"
+                return ICON_CHARGED, label, "Fully charged"
             return (f"battery-level-{10 * (pct // 10)}-charging-symbolic", label,
                     f"Charging: {pct}%")
+        asleep = st.online is False and not stale
+        note = " (stale)" if stale else (" · mouse asleep" if asleep else "")
         if pct <= 10:
-            return "battery-level-10-symbolic", label, f"Battery critically low: {pct}%"
+            return ICON_CRITICAL, label, f"Battery critically low: {pct}%" + note
         if pct <= 20:
-            return "battery-level-20-symbolic", label, f"Battery low: {pct}%"
-        asleep = " · mouse asleep" if st.online is False else ""
-        return "input-mouse-symbolic", label, f"Battery {pct}%" + (" (stale)" if stale else "") + asleep
+            return ICON_LOW, label, f"Battery low: {pct}%" + note
+        if asleep:
+            return ICON_MOON, label, f"Battery {pct}% · mouse asleep"
+        return ICON_MOUSE, label, f"Battery {pct}%" + note
     if st.status is Status.NO_DEVICE:
         return "battery-missing-symbolic", "", "Receiver not found. Plug in the USB receiver."
     if st.status is Status.NO_PERMISSION:
         return "dialog-warning-symbolic", "", "No permission to access the device."
     if st.status is Status.ERROR:
         return "dialog-error-symbolic", "", f"Can't read the mouse. {st.error}".strip()
-    return "input-mouse-symbolic", "", "Battery unknown. The mouse may be asleep or off."
+    return ICON_MOUSE, "—", "Battery unknown. The mouse is not answering."
 
 
 def last_known_line(st: State, now: float):

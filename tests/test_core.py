@@ -108,14 +108,14 @@ class Presentation(unittest.TestCase):
         from m800_battery import state as S
         for status in (S.Status.UNKNOWN, S.Status.ERROR, S.Status.NO_DEVICE, S.Status.NO_PERMISSION):
             st = S.State(status=status, percent=0)
-            self.assertEqual(S.describe(st, 100.0)[1], "")
+            self.assertFalse(any(ch.isdigit() for ch in S.describe(st, 100.0)[1]))   # never a number
 
     def test_fresh_stale_dropped(self):
         from m800_battery import state as S
         st = S.State(status=S.Status.OK, percent=85, last_ok_ts=0.0)
         self.assertEqual(S.describe(st, 10)[1], "85%")
         self.assertEqual(S.describe(st, 11 * 60)[1], "85%?")
-        self.assertEqual(S.describe(st, 31 * 60)[1], "")
+        self.assertFalse(any(ch.isdigit() for ch in S.describe(st, 31 * 60)[1]))   # dropped: no number
         self.assertIsNotNone(S.last_known_line(st, 31 * 60))
 
     def test_charging_presentation(self):
@@ -123,7 +123,7 @@ class Presentation(unittest.TestCase):
         mk = lambda p, c, ts=0.0: S.State(status=S.Status.OK, percent=p, charging_raw=c, last_ok_ts=ts)
         self.assertEqual(S.describe(mk(62, 1), 1),
                          ("battery-level-60-charging-symbolic", "62%", "Charging: 62%"))
-        self.assertEqual(S.describe(mk(100, 1), 1)[0], "battery-level-100-charged-symbolic")
+        self.assertEqual(S.describe(mk(100, 1), 1)[0], "object-select-symbolic")
         self.assertEqual(S.describe(mk(62, 0), 1)[0], "input-mouse-symbolic")
         self.assertEqual(S.describe(mk(62, 2), 1)[0], "battery-level-60-charging-symbolic")  # 2 = full per vendor app
         self.assertEqual(S.describe(mk(62, 3), 1)[0], "input-mouse-symbolic")   # unknown value
@@ -139,11 +139,40 @@ class Presentation(unittest.TestCase):
         st.online = None
         self.assertNotIn("asleep", S.describe(st, 1)[2])
 
+    def test_status_bar_states_priorities(self):
+        from m800_battery import state as S
+        mk = lambda p, c=0, online=True, status=S.Status.OK: S.State(
+            status=status, percent=p, charging_raw=c, online=online, last_ok_ts=0.0)
+        d = lambda st: S.describe(st, 1)
+        self.assertEqual(d(mk(85))[:2], ("input-mouse-symbolic", "85%"))                  # normal
+        self.assertEqual(d(mk(85, online=False))[:2], ("weather-clear-night-symbolic", "85%"))  # asleep: moon + number
+        self.assertEqual(d(mk(55, 1))[:2], ("battery-level-50-charging-symbolic", "55%"))  # charging
+        self.assertEqual(d(mk(100, 1))[:2], ("object-select-symbolic", "100%"))  # charged: check mark
+        self.assertEqual(d(mk(100, 2))[:2], ("object-select-symbolic", "100%"))
+        self.assertEqual(d(mk(18))[:2], ("battery-level-20-symbolic", "18%"))              # low
+        self.assertEqual(d(mk(8))[:2], ("battery-caution-symbolic", "8%"))                 # critical: "!" is in the icon
+        # priorities: the cable beats sleep; low/critical beat sleep
+        self.assertEqual(d(mk(55, 1, online=False))[0], "battery-level-50-charging-symbolic")
+        self.assertEqual(d(mk(15, online=False))[0], "battery-level-20-symbolic")
+        self.assertEqual(d(mk(8, online=False))[0], "battery-caution-symbolic")
+        # no number for the non-battery states
+        for status, icon in ((S.Status.NO_DEVICE, "battery-missing-symbolic"),
+                             (S.Status.NO_PERMISSION, "dialog-warning-symbolic"),
+                             (S.Status.ERROR, "dialog-error-symbolic"),
+                             ):
+            st = S.State(status=status)
+            self.assertEqual(S.describe(st, 1)[:2], (icon, ""))
+        self.assertEqual(S.describe(S.State(status=S.Status.UNKNOWN), 1)[:2], ("input-mouse-symbolic", "—"))
+        # stale: the number stays, marked with "?", no sleep/charging claims
+        st = mk(85, 1, online=False); st.last_ok_ts = 0.0
+        icon, label, _ = S.describe(st, 11 * 60)
+        self.assertEqual((icon, label), ("input-mouse-symbolic", "85%?"))
+
     def test_low_icons(self):
         from m800_battery import state as S
         mk = lambda p: S.State(status=S.Status.OK, percent=p, last_ok_ts=0.0)
         self.assertEqual(S.describe(mk(20), 1)[0], "battery-level-20-symbolic")
-        self.assertEqual(S.describe(mk(10), 1)[0], "battery-level-10-symbolic")
+        self.assertEqual(S.describe(mk(10), 1)[0], "battery-caution-symbolic")
         self.assertEqual(S.describe(mk(50), 1)[0], "input-mouse-symbolic")
 
 

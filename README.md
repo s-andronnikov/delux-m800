@@ -143,6 +143,22 @@ If `upower -e` does not list it although `/sys/class/power_supply/hid-*` exists 
 valid `capacity`, UPower probably skipped it at creation: `sudo systemctl restart upower`
 (and please report it, the service is meant to avoid this).
 
+## Top-bar states
+
+Stock Adwaita symbolic icons + the number (preview: `docs/status-states.png`, regenerate with
+`PYTHONPATH=src python3 tools/render_states.py`). Priority: cable > critical > low > asleep > normal.
+
+| State | Icon | Label |
+|---|---|---|
+| normal | mouse | `85%` |
+| charging | battery with bolt (level) | `55%` |
+| charged (cable, full) | check mark | `100%` |
+| asleep (status byte 21 = 0) | moon | `85%` |
+| low (<= 20%) / critical (<= 10%) | half-empty battery / battery with "!" | `18%` / `8%` |
+| stale data (> 10 min) | mouse | `85%?` |
+| mouse not answering | mouse | `—` |
+| receiver missing / no permission / error | battery "?" / warning / error | none |
+
 ## Tray menu
 
 Top bar: battery percent only. Open menu: one block (a single multi-line item) with the battery line and the state of
