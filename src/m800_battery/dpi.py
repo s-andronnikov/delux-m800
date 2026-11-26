@@ -3,6 +3,9 @@
 Observed on hardware (mouse with two DPI modes configured):
   05 06 01 04 01 1f 00 1f 00 ...   mode 1
   05 06 01 04 02 3f 00 3f 00 ...   mode 2
+Byte 3 is the CURRENT POLLING INTERVAL in ms (08/04/02/01 = 125/250/500/1000 Hz): the vendor
+application reads it from this report (and byte 4 as the current level).  All our captures had
+04 because the mouse was at 250 Hz (measured).
 HYPOTHESIS (decode not yet confirmed against known DPI values):
   byte 4 = DPI mode slot (1-based, among enabled modes)
   bytes 5 and 7 = X / Y DPI as (DPI / 50) - 1
@@ -22,8 +25,12 @@ from dataclasses import dataclass
 from .discovery import find_hidraw
 
 REPORT_ID = 0x05
-HEADER = bytes([0x06, 0x01, 0x04])     # bytes 1..3 of every observed report
+HEADER = bytes([0x06])                 # byte 1: report kind. Byte 2 is `01` in all samples (unknown),
+                                       # byte 3 is the polling interval in ms (see DpiEvent.polling_hz)
 MIN_DPI, MAX_DPI, STEP = 50, 26000, 50
+
+
+POLLING_BY_INTERVAL_MS = {8: 125, 4: 250, 2: 500, 1: 1000}
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,12 @@ class DpiEvent:
     dpi_x: int
     dpi_y: int
     raw: bytes
+
+    @property
+    def polling_hz(self):
+        """Polling rate reported in byte 3 (interval in ms), or None for an unknown value.
+        The vendor application parses this byte the same way (8,4,2,else -> rate index)."""
+        return POLLING_BY_INTERVAL_MS.get(self.raw[3])
 
     @property
     def dpi(self) -> int:
@@ -44,7 +57,7 @@ class DpiDecodeError(Exception):
 
 def decode(buf: bytes) -> DpiEvent:
     buf = bytes(buf)
-    if len(buf) < 8 or buf[0] != REPORT_ID or buf[1:4] != HEADER:
+    if len(buf) < 8 or buf[0] != REPORT_ID or buf[1:2] != HEADER or buf[3] not in POLLING_BY_INTERVAL_MS:
         raise DpiDecodeError("not a DPI report")
     slot, cx, cy = buf[4], buf[5], buf[7]
     if slot < 1:

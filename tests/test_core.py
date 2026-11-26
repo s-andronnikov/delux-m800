@@ -187,10 +187,18 @@ class DpiTest(unittest.TestCase):
         self.assertEqual((a.slot, a.dpi_x, a.dpi_y), (1, 1600, 1600))
         self.assertEqual((b.slot, b.dpi_x, b.dpi_y), (2, 3200, 3200))
 
+    def test_polling_in_report(self):
+        from m800_battery import dpi
+        self.assertEqual(dpi.decode(self.R1).polling_hz, 250)             # byte 3 = 04
+        for iv, hz in ((8, 125), (4, 250), (2, 500), (1, 1000)):
+            self.assertEqual(dpi.decode(self.R1[:3] + bytes([iv]) + self.R1[4:]).polling_hz, hz)
+        with self.assertRaises(dpi.DpiDecodeError):                        # unknown interval byte
+            dpi.decode(self.R1[:3] + b"\x03" + self.R1[4:])
+
     def test_rejects_garbage(self):
         from m800_battery import dpi
         for bad in (b"", self.R1[:6], bytes([9]) + self.R1[1:], self.R1[:4] + b"\x00" + self.R1[5:],
-                    self.R1[:2] + b"\x02" + self.R1[3:]):          # wrong header
+                    self.R1[:1] + b"\x07" + self.R1[2:]):          # wrong report kind
             with self.assertRaises(dpi.DpiDecodeError):
                 dpi.decode(bad)
 

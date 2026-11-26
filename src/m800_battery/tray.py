@@ -37,7 +37,7 @@ class Tray:
         self._build_menu()
         self.dpi_in_panel = dpi_in_panel
         self.session_start = time.time()
-        self.dpi = DpiReader(lambda ev: GLib.idle_add(self._render),
+        self.dpi = DpiReader(lambda ev: GLib.idle_add(self._on_dpi_event, ev),
                              state_file=os.path.join(os.path.expanduser('~'), '.local', 'state',
                                                      'm800-battery', 'dpi.json'))
         self.poller = Poller(lambda st: GLib.idle_add(self._on_update))
@@ -107,9 +107,29 @@ class Tray:
             it.connect("toggled", self._on_polling_toggled, hz)
             sub.append(it)
             self.poll_items[hz] = it
-        hint = Gtk.MenuItem(label="(the mouse cannot report it; shows what was applied last)")
+        hint = Gtk.MenuItem(label="(updated from the mouse on each DPI-button press)")
         hint.set_sensitive(False)
         sub.append(hint)
+
+    def _sync_polling_radio(self, hz):
+        self._polling_busy = True               # do not treat this as a user click
+        try:
+            for h, it in self.poll_items.items():
+                it.set_active(h == hz)
+        finally:
+            self._polling_busy = False
+
+    def _on_dpi_event(self, ev):
+        """A DPI-button report also carries the mouse's current polling rate (byte 3)."""
+        hz = ev.polling_hz
+        if hz is not None:
+            try:
+                T.save_polling(hz)
+            except (OSError, T.SettingsError):
+                pass
+            self._sync_polling_radio(hz)
+        self._render()
+        return False
 
     def _on_polling_toggled(self, item, hz):
         if getattr(self, "_polling_busy", False) or not item.get_active():
