@@ -7,7 +7,7 @@ from . import state as S
 from .device import Device, DeviceError, NoReplyError
 from .discovery import find_hidraw
 
-INTERVAL = 60
+INTERVAL = 20
 BACKOFF = (2, 5, 15, 60)
 
 

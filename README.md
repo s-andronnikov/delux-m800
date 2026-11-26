@@ -17,7 +17,7 @@ Ubuntu 26.04 / GNOME 50 (Wayland), in two ways:
 ```
 mouse --2.4GHz--> receiver --USB--> /dev/hidrawN (iface 1)
                                         |  (as your user, udev "uaccess")
-                          m800-battery (tray or --headless)  polls every 60 s
+                          m800-battery (tray or --headless)  polls every 20 s
                                         |  one number 0..100, unix datagram
                           /run/m800-battery/m800.sock
                                         |
@@ -108,7 +108,7 @@ If the old `uhid_battery_proto*.py` prototype is running, stop it (it uses anoth
   menu as GMenuModel, which the Ubuntu appindicator extension did not render). Reverted
   to the older `AyatanaAppIndicator3` (works; prints a harmless deprecation warning).
   See commit 5689754 for the glib version.
-* The mouse is polled every 60 s (`INTERVAL` in `poller.py`), so plugging or unplugging
+* The mouse is polled every 20 s (`INTERVAL` in `poller.py`, like the vendor app), so plugging or unplugging
   the cable shows up with a delay of up to a minute. Observed: after unplugging,
   `charging=False` reached the service at the next poll and sysfs went to `Discharging`.
   A shorter interval (e.g. 15 s) is possible but its effect on the mouse's battery life
