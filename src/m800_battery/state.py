@@ -19,6 +19,7 @@ class State:
     status: Status = Status.UNKNOWN
     percent: int | None = None
     charging_raw: int | None = None
+    online: bool | None = None          # status byte 21: False = the mouse is asleep
     last_ok_ts: float | None = None
     last_poll_ts: float | None = None
     polling: bool = False
@@ -67,7 +68,8 @@ def describe(st: State, now: float):
             return "battery-level-10-symbolic", label, f"Battery critically low: {pct}%"
         if pct <= 20:
             return "battery-level-20-symbolic", label, f"Battery low: {pct}%"
-        return "input-mouse-symbolic", label, f"Battery {pct}%" + (" (stale)" if stale else "")
+        asleep = " · mouse asleep" if st.online is False else ""
+        return "input-mouse-symbolic", label, f"Battery {pct}%" + (" (stale)" if stale else "") + asleep
     if st.status is Status.NO_DEVICE:
         return "battery-missing-symbolic", "", "Receiver not found. Plug in the USB receiver."
     if st.status is Status.NO_PERMISSION:

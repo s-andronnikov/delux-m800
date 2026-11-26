@@ -111,6 +111,15 @@ class Presentation(unittest.TestCase):
         self.assertEqual(S.describe(mk(62, 1), 11 * 60)[1], "62%?")               # stale: no charging claim
         self.assertNotIn("charging", S.describe(mk(62, 1), 11 * 60)[0])
 
+    def test_asleep_note(self):
+        from m800_battery import state as S
+        st = S.State(status=S.Status.OK, percent=80, last_ok_ts=0.0, online=False)
+        self.assertIn("mouse asleep", S.describe(st, 1)[2])
+        st.online = True
+        self.assertNotIn("asleep", S.describe(st, 1)[2])
+        st.online = None
+        self.assertNotIn("asleep", S.describe(st, 1)[2])
+
     def test_low_icons(self):
         from m800_battery import state as S
         mk = lambda p: S.State(status=S.Status.OK, percent=p, last_ok_ts=0.0)

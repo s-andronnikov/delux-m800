@@ -44,6 +44,7 @@ class Poller:
             try:
                 r = self._factory(path).read_battery()
                 st.status, st.percent, st.charging_raw = S.Status.OK, r.percent, r.charging_raw
+                st.online = r.online
                 st.last_ok_ts, st.error = now, ""
                 st.raw_history = (st.raw_history + [(now, r.raw.hex(" "))])[-5:]
             except NoReplyError as e:

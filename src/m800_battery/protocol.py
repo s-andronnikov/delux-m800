@@ -34,12 +34,13 @@ class Reading:
     @property
     def sensor(self):
         """Sensor model from byte 15 (vendor application's mapping; 0x95 -> PAW3395)."""
-        return SENSORS.get(self.raw[SENSOR_OFFSET])
+        return SENSORS.get(self.raw[SENSOR_OFFSET]) if len(self.raw) > SENSOR_OFFSET else None
 
     @property
-    def online(self) -> bool:
-        """Byte 21 != 0: the vendor application treats this as 'mouse online'."""
-        return self.raw[ONLINE_OFFSET] != 0
+    def online(self):
+        """Byte 21: 1 while the mouse is awake, 0 when it has gone to sleep (verified by timing
+        against the power-down time); None if the buffer is too short."""
+        return self.raw[ONLINE_OFFSET] != 0 if len(self.raw) > ONLINE_OFFSET else None
 
 
 def build_query(seq: int) -> bytes:

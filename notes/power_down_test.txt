@@ -1,0 +1,9 @@
+Power-down time test (01 0B with minutes = 1), receiver interface 1, status byte 21 polled once a second,
+pointer movement observed on interface 0:
+  packet sent : 0c 01 0b 00 ba 01 02 01 00 ...
+  after >10 min idle           : status byte 21 == 0 (reply otherwise normal: battery 100%, valid)
+  mouse moved (no click)       : byte 21 -> 1 immediately   => motion wake-up is enabled
+  then left untouched          : byte 21 1 -> 0 at 64.4 s after the last movement  (~1 minute)
+Conclusion: buf[7] of 01 0B is the power-down time in MINUTES; byte 21 of the status reply is the
+awake/online flag. An EMPTY payload in the status reply is NOT the sleep indicator (it appeared only
+with a repeated seq).
