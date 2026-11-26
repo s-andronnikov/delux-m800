@@ -1,5 +1,6 @@
 """GTK3 + AyatanaAppIndicator3 front end. All logic lives in state.py / poller.py."""
 import logging
+import os
 import signal
 import time
 

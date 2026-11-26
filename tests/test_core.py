@@ -217,5 +217,41 @@ class DpiTest(unittest.TestCase):
         self.assertIn("last seen", S.fmt_dpi(ev, 5.0, 65.0, True, 10.0))
 
 
+class UndefinedNames(unittest.TestCase):
+    """Catches NameError-class bugs in code the tests never execute (e.g. the GUI)."""
+
+    def test_no_undefined_global_names(self):
+        import ast, builtins
+        src = os.path.join(os.path.dirname(__file__), "..", "src", "m800_battery")
+        for fn in sorted(os.listdir(src)):
+            if not fn.endswith(".py"):
+                continue
+            tree = ast.parse(open(os.path.join(src, fn)).read(), fn)
+            defined = set(dir(builtins)) | {"__file__", "__name__"}
+            for n in ast.walk(tree):
+                if isinstance(n, (ast.Import, ast.ImportFrom)):
+                    defined |= {(a.asname or a.name).split(".")[0] for a in n.names}
+                elif isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef)):
+                    defined.add(n.name)
+                    if not isinstance(n, ast.ClassDef):
+                        a = n.args
+                        for x in a.args + a.kwonlyargs + a.posonlyargs + [a.vararg, a.kwarg]:
+                            if x is not None:
+                                defined.add(x.arg)
+                elif isinstance(n, ast.Lambda):
+                    a = n.args
+                    for x in a.args + a.kwonlyargs + a.posonlyargs + [a.vararg, a.kwarg]:
+                        if x is not None:
+                            defined.add(x.arg)
+                elif isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                    defined.add(n.id)
+                elif isinstance(n, ast.ExceptHandler) and n.name:
+                    defined.add(n.name)
+                elif isinstance(n, ast.arg):
+                    defined.add(n.arg)
+            used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+            self.assertEqual(sorted(used - defined), [], f"undefined names in {fn}")
+
+
 if __name__ == "__main__":
     unittest.main()
