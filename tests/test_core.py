@@ -292,6 +292,19 @@ class SettingsTest(unittest.TestCase):
                     bytes.fromhex("0c 01 0a 00 01 01 01 02" + " 00" * 25)):          # debounce: not whitelisted
             self.assertFalse(T.is_allowed_packet(bad), bad.hex())
 
+    def test_power_wake_stored_next_to_profile(self):
+        import tempfile
+        from m800_battery import settings as T
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "p.json")
+            self.assertEqual((T.load_power_minutes(f), T.load_motion_wake(f)), (None, None))
+            T.save_power_minutes(5, f); T.save_motion_wake(False, f); T.save_polling(500, f)
+            T.save(T.DpiProfile(T.DEFAULT_DPI, 0x0C, 2), f)
+            self.assertEqual((T.load_power_minutes(f), T.load_motion_wake(f), T.load_polling(f)), (5, False, 500))
+            for bad in (0, 11):
+                with self.assertRaises(T.SettingsError):
+                    T.save_power_minutes(bad, f)
+
     def test_polling_stored_next_to_dpi_profile(self):
         import tempfile
         from m800_battery import settings as T

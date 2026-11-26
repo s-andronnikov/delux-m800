@@ -186,3 +186,45 @@ def save_polling(hz: int, path: str = PROFILE_PATH) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         json.dump(d, f)
+
+
+def _load_key(key: str, path: str):
+    try:
+        with open(path) as f:
+            return json.load(f).get(key)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _save_key(key: str, value, path: str) -> None:
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            d = {}
+    except (OSError, ValueError):
+        d = {}
+    d[key] = value
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(d, f)
+
+
+def load_power_minutes(path: str = PROFILE_PATH):
+    v = _load_key("power_minutes", path)
+    return v if isinstance(v, int) and MIN_POWER_MINUTES <= v <= MAX_POWER_MINUTES else None
+
+
+def save_power_minutes(m: int, path: str = PROFILE_PATH) -> None:
+    if not (isinstance(m, int) and MIN_POWER_MINUTES <= m <= MAX_POWER_MINUTES):
+        raise SettingsError("bad power-down time")
+    _save_key("power_minutes", m, path)
+
+
+def load_motion_wake(path: str = PROFILE_PATH):
+    v = _load_key("motion_wake", path)
+    return v if isinstance(v, bool) else None
+
+
+def save_motion_wake(on: bool, path: str = PROFILE_PATH) -> None:
+    _save_key("motion_wake", bool(on), path)

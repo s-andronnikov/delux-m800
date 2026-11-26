@@ -66,6 +66,7 @@ class Tray:
         self.row_refresh = self._item("Refresh now", True, lambda *_: self.poller.refresh())
         self._item("DPI settings…", True, lambda *_: self._open_dpi_dialog())
         self._build_polling_menu()
+        self._build_power_menu()
         diag = Gtk.MenuItem(label="Diagnostics")
         sub = Gtk.Menu()
         diag.set_submenu(sub)
@@ -110,6 +111,58 @@ class Tray:
         hint = Gtk.MenuItem(label="(updated from the mouse on each DPI-button press)")
         hint.set_sensitive(False)
         sub.append(hint)
+
+    # -- power-down time submenu (verified `01 0B`: minutes) ---------------------
+    POWER_CHOICES = (1, 2, 3, 5, 10)
+
+    def _build_power_menu(self):
+        top = Gtk.MenuItem(label="Power-down time")
+        sub = Gtk.Menu()
+        top.set_submenu(sub)
+        self.menu.append(top)
+        self.power_items = {}
+        stored = T.load_power_minutes()
+        for m in self.POWER_CHOICES:
+            it = Gtk.CheckMenuItem(label=f"{m} minute" + ("s" if m > 1 else ""))
+            it.set_draw_as_radio(True)
+            it.set_active(m == stored)
+            it.connect("toggled", self._on_power_toggled, m)
+            sub.append(it)
+            self.power_items[m] = it
+        hint = Gtk.MenuItem(label="(the mouse cannot report it; shows what was applied last)")
+        hint.set_sensitive(False)
+        sub.append(hint)
+
+    def _on_power_toggled(self, item, minutes):
+        if getattr(self, "_power_busy", False) or not item.get_active():
+            return
+        path = find_hidraw()
+        if path is None:
+            self._notify("Receiver not found.")
+            item.set_active(False)
+            return
+        self._power_busy = True
+        threading.Thread(target=self._write_power, args=(path, minutes), daemon=True).start()
+
+    def _write_power(self, path, minutes):
+        try:
+            pkt = Device(path).write_power_time(minutes)
+            T.save_power_minutes(minutes)
+            with open(os.path.join(os.path.expanduser("~"), ".local", "state", "m800-battery",
+                                   "writes.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')} 01 0B {pkt.hex(' ')}\n")
+            msg, ok = f"Power-down time set to {minutes} min.", True
+        except (DeviceError, OSError) as e:
+            msg, ok = f"Could not set power-down time: {e}", False
+
+        def done():
+            stored = T.load_power_minutes()
+            for m, it in self.power_items.items():
+                it.set_active(m == (minutes if ok else stored))
+            self._power_busy = False
+            self._notify(msg)
+            return False
+        GLib.idle_add(done)
 
     def _sync_polling_radio(self, hz):
         self._polling_busy = True               # do not treat this as a user click
