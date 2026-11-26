@@ -85,21 +85,25 @@ class Device:
         self._ioctl(self._fd, HIDIOCGFEATURE, buf, True)
         return bytes(buf)
 
-    def read_battery(self, attempts: int = 10, delay: float = 0.1) -> Reading:
+    def read_battery(self, attempts: int = 10, delay: float = 0.1, resends: int = 1) -> Reading:
+        """SET the status query, then GET until a valid reply. Like the vendor application, if no
+        valid reply arrives the query is sent AGAIN with a new seq (`resends` extra times)."""
         try:
             self._fd = self._open(self.path, os.O_RDWR | os.O_NONBLOCK)
         except OSError as e:
             raise DeviceError(f"open {self.path}: {e}") from e
         try:
-            seq = self._next_seq()
-            self._send_query(seq)
             last = None
-            for _ in range(attempts):
-                self._sleep(delay)
-                try:
-                    return protocol.parse_response(self._get_report(), seq)
-                except ProtocolError as e:
-                    last = e
+            per = max(1, attempts // (resends + 1))
+            for _ in range(resends + 1):
+                seq = self._next_seq()
+                self._send_query(seq)
+                for _ in range(per):
+                    self._sleep(delay)
+                    try:
+                        return protocol.parse_response(self._get_report(), seq)
+                    except ProtocolError as e:
+                        last = e
             raise NoReplyError(f"no valid reply: {last}")
         except OSError as e:
             raise DeviceError(f"I/O error: {e}") from e

@@ -19,6 +19,13 @@ class Protocol(unittest.TestCase):
         r = protocol.parse_response(REAL, 1)
         self.assertEqual((r.percent, r.charging_raw), (100, 0))
 
+    def test_full_flag_forces_100(self):
+        full = REAL[:18] + bytes([73, 2]) + REAL[20:]            # battery 73, cable flag 2
+        r = protocol.parse_response(full, 1)
+        self.assertEqual((r.percent, r.charging_raw), (100, 2))
+        notfull = REAL[:18] + bytes([73, 1]) + REAL[20:]
+        self.assertEqual(protocol.parse_response(notfull, 1).percent, 73)
+
     def test_bad_replies(self):
         cases = [
             (REAL, 2),                                    # stale seq
@@ -52,6 +59,18 @@ class DeviceTest(unittest.TestCase):
         sets = [c for c in calls if c[0] == device.HIDIOCSFEATURE]
         self.assertEqual(len(sets), 1)
         self.assertEqual(sets[0][1], protocol.build_query(1))
+
+    def test_resend_with_new_seq_when_empty(self):
+        # vendor behaviour: empty replies to the first query -> send again with the next seq
+        empty = bytes(33)
+        real2 = REAL[:4] + bytes([2]) + REAL[5:]
+        d, calls = self.make([empty] * 5 + [real2])
+        d._seq = 0                                    # first query seq=1, resend seq=2
+        r = d.read_battery()
+        self.assertEqual(r.percent, 100)
+        sets = [c[1] for c in calls if c[0] == device.HIDIOCSFEATURE]
+        self.assertEqual([x[4] for x in sets], [1, 2])
+        self.assertTrue(all(x == protocol.build_query(x[4]) for x in sets))
 
     def test_no_valid_reply(self):
         d, _ = self.make([bytes(33)] * 10)

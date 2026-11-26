@@ -65,4 +65,6 @@ def parse_response(buf: bytes, seq: int) -> Reading:
     pct = buf[PERCENT_OFFSET]
     if pct > 100:
         raise ProtocolError(f"percent out of range: {pct}")
+    if buf[CHARGING_OFFSET] == 2:       # vendor application: cable flag 2 = full, shows 100%
+        pct = 100
     return Reading(percent=pct, charging_raw=buf[CHARGING_OFFSET], raw=buf)
