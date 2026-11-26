@@ -49,9 +49,11 @@ Verified on hardware (one mouse, first revision):
 
 **Not verified** (do not rely on it):
 
-* Reply byte 19 as charging state (`0` discharging, `1` charging, `2` full) comes from
-  one unconfirmed web source. The UI hides it. To confirm: plug the cable in and
-  compare `--once` output.
+* Reply byte 19: changed `00 -> 01` when the USB-C cable was plugged in (mouse at 100%),
+  see `notes/cable_plugged.txt`. So it tracks "cable connected". The value `2` ("full")
+  from the web source was not seen. Reply byte 16 also changed `02 -> 01` with the
+  cable (meaning unknown, hypothesis: connection mode). The UI still hides the charging
+  state until the unplug direction is confirmed too.
 * Meaning of other reply bytes. Observations: bytes 8-11 are ASCII `M802`;
   byte 21 was seen as both `01` and `00`; bytes 24-32 are constant. DPI: unknown.
   `notes/dpi1600.txt` is a baseline at 1600 DPI for a before/after comparison.
