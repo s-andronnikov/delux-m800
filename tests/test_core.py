@@ -217,6 +217,58 @@ class DpiTest(unittest.TestCase):
         self.assertIn("last seen", S.fmt_dpi(ev, 5.0, 65.0, True, 10.0))
 
 
+class SettingsTest(unittest.TestCase):
+    # the two packets that were really sent to the mouse and verified (seq values as sent)
+    SENT_3300 = bytes.fromhex("0c 01 05 00 03 01 12 32 0c 07 00 0f 00 1f 00 41 00 63 00" + " 00" * 14)
+    SENT_3200 = bytes.fromhex("0c 01 05 00 0c 01 12 32 0c 07 00 0f 00 1f 00 3f 00 63 00" + " 00" * 14)
+
+    def test_golden_packets(self):
+        from m800_battery import settings as T
+        p = T.DpiProfile((400, 800, 1600, 3300, 5000), 0x0C, 2)
+        self.assertEqual(T.build_packet(p, 3), self.SENT_3300)
+        p = T.DpiProfile((400, 800, 1600, 3200, 5000), 0x0C, 2)
+        self.assertEqual(T.build_packet(p, 0x0C), self.SENT_3200)
+        self.assertTrue(T.is_allowed_packet(self.SENT_3300))
+
+    def test_validation(self):
+        from m800_battery import settings as T
+        for bad in (T.DpiProfile((400, 800, 1600, 3200), 0x0C, 2),            # 4 values
+                    T.DpiProfile((400, 800, 1600, 3225, 5000), 0x0C, 2),      # not a multiple of 50
+                    T.DpiProfile((400, 800, 1600, 12850, 5000), 0x0C, 2),     # too high
+                    T.DpiProfile((0, 800, 1600, 3200, 5000), 0x0C, 2),
+                    T.DpiProfile(T.DEFAULT_DPI, 0, 0),                        # nothing enabled
+                    T.DpiProfile(T.DEFAULT_DPI, 0x20, 0),                     # bit outside 5 levels
+                    T.DpiProfile(T.DEFAULT_DPI, 0x0C, 0)):                    # current not enabled
+            with self.assertRaises(T.SettingsError):
+                bad.validate()
+
+    def test_slot_mapping(self):
+        from m800_battery import settings as T
+        p = T.DpiProfile(T.DEFAULT_DPI, 0x0C, 2)
+        self.assertEqual([p.level_of_slot(1), p.level_of_slot(2), p.level_of_slot(3)], [2, 3, None])
+
+    def test_load_save_roundtrip_and_bad_file(self):
+        import tempfile
+        from m800_battery import settings as T
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "a", "profile.json")
+            self.assertEqual(T.load(f), T.DpiProfile())               # missing -> defaults
+            p = T.DpiProfile((400, 800, 1600, 3300, 5000), 0x0C, 3)
+            T.save(p, f)
+            self.assertEqual(T.load(f), p)
+            open(f, "w").write("{broken")
+            self.assertEqual(T.load(f), T.DpiProfile())
+
+    def test_device_writes_only_the_allowed_packet(self):
+        from m800_battery import settings as T, device as D
+        calls = []
+        d = D.Device("/dev/x", ioctl=lambda fd, req, buf, *a: calls.append((req, bytes(buf))) or 33,
+                     opener=lambda p, f: 7, closer=lambda fd: None, sleep=lambda s: None)
+        pkt = d.write_dpi_table(T.DpiProfile((400, 800, 1600, 3300, 5000), 0x0C, 2))
+        self.assertEqual(calls, [(D.HIDIOCSFEATURE, pkt)])
+        self.assertTrue(T.is_allowed_packet(pkt))
+
+
 class UndefinedNames(unittest.TestCase):
     """Catches NameError-class bugs in code the tests never execute (e.g. the GUI)."""
 

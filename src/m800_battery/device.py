@@ -4,7 +4,7 @@ import fcntl
 import os
 import time
 
-from . import protocol
+from . import protocol, settings
 from .protocol import REPORT_LEN, REPORT_ID, ProtocolError, Reading
 
 _IOC_RW = 3 << 30
@@ -44,6 +44,24 @@ class Device:
         pkt = protocol.build_query(seq)
         assert len(pkt) == REPORT_LEN and pkt[:4] == protocol.HEADER
         self._ioctl(self._fd, HIDIOCSFEATURE, pkt)
+
+    def write_dpi_table(self, profile: "settings.DpiProfile") -> bytes:
+        """Send the verified `01 05` DPI table. The only settings write this program has.
+        Returns the packet that was sent."""
+        try:
+            self._fd = self._open(self.path, os.O_RDWR | os.O_NONBLOCK)
+        except OSError as e:
+            raise DeviceError(f"open {self.path}: {e}") from e
+        try:
+            pkt = settings.build_packet(profile, self._next_seq())
+            assert settings.is_allowed_packet(pkt)
+            self._ioctl(self._fd, HIDIOCSFEATURE, pkt)
+            return pkt
+        except OSError as e:
+            raise DeviceError(f"I/O error: {e}") from e
+        finally:
+            self._close(self._fd)
+            self._fd = None
 
     def _get_report(self) -> bytes:
         buf = bytearray(REPORT_LEN)

@@ -1,0 +1,82 @@
+"""Mouse settings model + the `01 05` DPI-table packet (verified on hardware, see
+docs/protocol.md section 4.2). Pure logic: no I/O except load/save of the JSON profile.
+
+The mouse cannot report its settings, so this profile is only "what this app last applied".
+"""
+import json
+import os
+from dataclasses import dataclass, field, replace
+
+LEVELS = 5
+LED_COLOURS = ("red", "green", "blue", "pink", "yellow")      # fixed in hardware
+DEFAULT_DPI = (400, 800, 1600, 3200, 5000)                    # vendor defaults
+MIN_DPI, MAX_DPI, STEP = 50, 12800, 50                        # one-byte code range (verified)
+HEADER = bytes([0x0C, 0x01, 0x05])
+PROFILE_PATH = os.path.join(os.path.expanduser("~"), ".config", "m800-battery", "profile.json")
+
+
+class SettingsError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class DpiProfile:
+    dpis: tuple = DEFAULT_DPI
+    mask: int = 0x1F                  # bit i = level i enabled
+    current: int = 0                  # level i (0-based) that is active
+
+    def validate(self) -> "DpiProfile":
+        if len(self.dpis) != LEVELS:
+            raise SettingsError(f"need {LEVELS} DPI values")
+        for d in self.dpis:
+            if not (isinstance(d, int) and MIN_DPI <= d <= MAX_DPI and d % STEP == 0):
+                raise SettingsError(f"DPI must be a multiple of {STEP} in {MIN_DPI}..{MAX_DPI}: {d}")
+        if not (isinstance(self.mask, int) and 0 < self.mask <= 0x1F):
+            raise SettingsError("at least one level must be enabled (mask 1..0x1F)")
+        if not (0 <= self.current < LEVELS and self.mask >> self.current & 1):
+            raise SettingsError("current level must be an enabled level")
+        return self
+
+    def enabled_levels(self):
+        return [i for i in range(LEVELS) if self.mask >> i & 1]
+
+    def level_of_slot(self, slot: int):
+        """Slot (1-based, among enabled levels) from the DPI input report -> level or None."""
+        lv = self.enabled_levels()
+        return lv[slot - 1] if 1 <= slot <= len(lv) else None
+
+    def with_current(self, level: int) -> "DpiProfile":
+        return replace(self, current=level)
+
+
+def build_packet(p: DpiProfile, seq: int) -> bytes:
+    """The 33-byte `01 05` packet. Layout verified on hardware (docs/protocol.md 4.2)."""
+    p.validate()
+    if not 0 <= seq <= 255:
+        raise SettingsError("seq out of range")
+    data = bytes([(len(p.enabled_levels()) & 0x0F) | ((p.current + 1) << 4), p.mask])
+    for d in p.dpis:
+        data += (d // STEP - 1).to_bytes(2, "little")
+    data += bytes(18 - len(data))
+    pkt = HEADER + bytes([0x00, seq, 0x01, 0x12]) + data
+    return pkt + bytes(33 - len(pkt))
+
+
+def is_allowed_packet(pkt: bytes) -> bool:
+    return len(pkt) == 33 and pkt[:3] == HEADER and pkt[3] == 0 and pkt[5:7] == bytes([0x01, 0x12])
+
+
+def load(path: str = PROFILE_PATH) -> DpiProfile:
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return DpiProfile(tuple(d["dpis"]), int(d["mask"]), int(d["current"])).validate()
+    except (OSError, ValueError, KeyError, TypeError, SettingsError):
+        return DpiProfile()
+
+
+def save(p: DpiProfile, path: str = PROFILE_PATH) -> None:
+    p.validate()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"dpis": list(p.dpis), "mask": p.mask, "current": p.current}, f)

@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 
 from .device import Device, DeviceError
@@ -27,14 +28,76 @@ def run_headless() -> int:
     return 0
 
 
+def dpi_command(args) -> int:
+    import dataclasses
+    import time
+    from . import settings as T
+    prof = T.load()
+    try:
+        if args.set_dpi:
+            prof = dataclasses.replace(prof, dpis=tuple(int(x) for x in args.set_dpi.split(",")))
+        if args.enable:
+            mask = 0
+            for x in args.enable.split(","):
+                lv = int(x)
+                if not 0 <= lv < T.LEVELS:
+                    raise T.SettingsError(f"level must be 0..{T.LEVELS - 1}: {lv}")
+                mask |= 1 << lv
+            prof = dataclasses.replace(prof, mask=mask)
+            if not mask >> prof.current & 1:
+                prof = prof.with_current(min(prof.enabled_levels()))
+        if args.current is not None:
+            prof = prof.with_current(args.current)
+        prof.validate()
+    except (ValueError, T.SettingsError) as e:
+        print(json.dumps({"status": "INVALID", "error": str(e)}))
+        return 3
+    out = {"dpis": list(prof.dpis), "enabled_levels": prof.enabled_levels(), "current": prof.current}
+    if args.show_profile and not (args.set_dpi or args.enable or args.current is not None):
+        print(json.dumps(out))
+        return 0
+    if not args.apply:
+        out["dry_run_packet"] = T.build_packet(prof, 0).hex(" ")
+        out["status"] = "DRY_RUN (add --apply to write)"
+        print(json.dumps(out))
+        return 0
+    path = find_hidraw()
+    if path is None:
+        print(json.dumps({"status": "NO_DEVICE"}))
+        return 2
+    try:
+        pkt = Device(path).write_dpi_table(prof)
+    except DeviceError as e:
+        print(json.dumps({"status": "ERROR", "error": str(e)}))
+        return 1
+    T.save(prof)
+    log = os.path.join(os.path.expanduser("~"), ".local", "state", "m800-battery", "writes.log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a") as f:
+        f.write(f"{time.strftime('%F %T')} 01 05 {pkt.hex(' ')}\n")
+    out.update(status="APPLIED", packet=pkt.hex(" "))
+    print(json.dumps(out))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="m800-battery")
     ap.add_argument("--once", action="store_true", help="read once, print JSON, exit")
     ap.add_argument("--dpi-in-panel", action="store_true",
                     help="show the DPI next to the percentage in the top bar")
+    ap.add_argument("--show-profile", action="store_true",
+                    help="print the stored DPI profile (what this app last applied)")
+    ap.add_argument("--set-dpi", metavar="D0,D1,D2,D3,D4",
+                    help="DPI of the 5 levels (red,green,blue,pink,yellow), multiples of 50")
+    ap.add_argument("--enable", metavar="L,L", help="enabled levels, e.g. 2,3")
+    ap.add_argument("--current", type=int, metavar="L", help="active level 0..4")
+    ap.add_argument("--apply", action="store_true",
+                    help="really write the DPI table to the mouse (default: dry run)")
     ap.add_argument("--headless", action="store_true",
                     help="no tray: poll the mouse and feed the m800-batteryd service")
     args = ap.parse_args(argv)
+    if args.show_profile or args.set_dpi or args.enable or args.current is not None:
+        return dpi_command(args)
     path = find_hidraw()
     if path is None:
         print(json.dumps({"status": "NO_DEVICE"}))
