@@ -40,7 +40,7 @@ class Tray:
         self.dpi = DpiReader(lambda ev: GLib.idle_add(self._on_dpi_event, ev),
                              state_file=os.path.join(os.path.expanduser('~'), '.local', 'state',
                                                      'm800-battery', 'dpi.json'))
-        self.poller = Poller(lambda st: GLib.idle_add(self._on_update))
+        self.poller = Poller(lambda st: GLib.idle_add(self._on_update), interval=T.load_refresh())
         self.poller.start()
         self.dpi.start()
         GLib.timeout_add_seconds(1, self._tick)
@@ -65,10 +65,48 @@ class Tray:
         self._build_polling_menu()
         self._build_power_menu()
         self._build_wake_item()
+        self._build_refresh_menu()
         self.menu.append(Gtk.SeparatorMenuItem())
         self._item("Quit", True, lambda *_: Gtk.main_quit())
         self.menu.show_all()
         self.ind.set_menu(self.menu)
+
+    # -- refresh rate (how often the receiver is polled; local setting, writes nothing) --------
+    def _build_refresh_menu(self):
+        top = Gtk.MenuItem(label="Refresh rate")
+        sub = Gtk.Menu()
+        top.set_submenu(sub)
+        self.menu.append(top)
+        self.refresh_items = {}
+        cur = T.load_refresh()
+        for sec in T.REFRESH_CHOICES:
+            it = Gtk.CheckMenuItem(label=f"every {sec} s" if sec < 60 else "every minute")
+            it.set_draw_as_radio(True)
+            it.set_active(sec == cur)
+            it.connect("toggled", self._on_refresh_toggled, sec)
+            sub.append(it)
+            self.refresh_items[sec] = it
+
+    def _on_refresh_toggled(self, item, sec):
+        if getattr(self, "_refresh_busy", False):
+            return
+        if not item.get_active():                   # clicking the active radio item again: keep it
+            if sec == T.load_refresh():
+                self._refresh_busy = True
+                item.set_active(True)
+                self._refresh_busy = False
+            return
+        self._refresh_busy = True
+        try:
+            for s_, it in self.refresh_items.items():
+                it.set_active(s_ == sec)
+        finally:
+            self._refresh_busy = False
+        try:
+            T.save_refresh(sec)
+        except (OSError, T.SettingsError):
+            pass
+        self.poller.set_interval(sec)
 
     # -- motion wake-up toggle (01 0C; write not yet verified on hardware) -----
     def _build_wake_item(self):

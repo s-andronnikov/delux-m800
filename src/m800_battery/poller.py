@@ -22,6 +22,11 @@ class Poller:
         self._fails = 0
         self._thread = threading.Thread(target=self._run, daemon=True)
 
+    def set_interval(self, seconds: float):
+        """Change the poll period; takes effect at once (the loop is woken for a poll)."""
+        self._interval = seconds
+        self._wake.set()
+
     def start(self):
         self._thread.start()
 

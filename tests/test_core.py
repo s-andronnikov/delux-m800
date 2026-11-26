@@ -366,6 +366,24 @@ class SettingsTest(unittest.TestCase):
                 with self.assertRaises(T.SettingsError):
                     T.save_power_minutes(bad, f)
 
+    def test_refresh_setting_and_poller_interval(self):
+        import tempfile
+        from m800_battery import settings as T, poller
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "p.json")
+            self.assertEqual(T.load_refresh(f), T.DEFAULT_REFRESH)          # default 20 s
+            for sec in T.REFRESH_CHOICES:
+                T.save_refresh(sec, f)
+                self.assertEqual(T.load_refresh(f), sec)
+            for bad in (0, 3, 30, "5"):
+                with self.assertRaises(T.SettingsError):
+                    T.save_refresh(bad, f)
+            T.save(T.DpiProfile(T.DEFAULT_DPI, 0x0C, 2), f)                  # other keys survive
+            self.assertEqual(T.load_refresh(f), 60)
+        p = poller.Poller(lambda st: None, interval=20, finder=lambda: None)
+        p.set_interval(5)
+        self.assertEqual(p._interval, 5)
+
     def test_polling_stored_next_to_dpi_profile(self):
         import tempfile
         from m800_battery import settings as T

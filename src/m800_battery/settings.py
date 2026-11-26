@@ -228,3 +228,18 @@ def load_motion_wake(path: str = PROFILE_PATH):
 
 def save_motion_wake(on: bool, path: str = PROFILE_PATH) -> None:
     _save_key("motion_wake", bool(on), path)
+
+
+REFRESH_CHOICES = (5, 10, 20, 60)     # seconds between status polls (local app setting, no mouse write)
+DEFAULT_REFRESH = 20
+
+
+def load_refresh(path: str = PROFILE_PATH) -> int:
+    v = _load_key("refresh_seconds", path)
+    return v if v in REFRESH_CHOICES else DEFAULT_REFRESH
+
+
+def save_refresh(seconds: int, path: str = PROFILE_PATH) -> None:
+    if seconds not in REFRESH_CHOICES:
+        raise SettingsError("bad refresh interval")
+    _save_key("refresh_seconds", seconds, path)
