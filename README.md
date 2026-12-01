@@ -12,6 +12,10 @@ Ubuntu 26.04 / GNOME 50 (Wayland), in two ways:
    notifications, through UPower (type "mouse").
 2. **Tray icon** (optional): percent in the top bar, with a diagnostics menu.
 
+<p align="center">
+  <img src="docs/app-screen.png" alt="m800-battery tray menu in the GNOME top bar" width="335">
+</p>
+
 > Status: written and unit-tested; the root service path (`/dev/uhid`) has been
 > exercised only through a prototype. Treat everything below as a draft that needs
 > human review before wider use. Review `install.sh` and `src/m800_battery/uhidd.py`
