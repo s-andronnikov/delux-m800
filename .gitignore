@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+docs/software.jpg
+notes/vendor-app-analysis.md
+docs/protocol.md

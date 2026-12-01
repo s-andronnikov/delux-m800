@@ -1,5 +1,10 @@
 # m800-battery
 
+> **Disclaimer:** this is an independent, unofficial project, **not affiliated with, endorsed by or
+> sponsored by Delux**. "Delux" and "M800 Pro" are trademarks of their respective owners and are
+> used here only to identify the compatible hardware. The protocol was determined by testing the
+> device; no vendor software or code is included.
+
 Shows the battery of a **Delux M800 Pro** (2.4 GHz receiver, USB `248a:5b2f`) on
 Ubuntu 26.04 / GNOME 50 (Wayland), in two ways:
 
@@ -183,7 +188,7 @@ levels) are written.
   PYTHONPATH=src python3 -m m800_battery --show-profile
   PYTHONPATH=src python3 -m m800_battery --set-dpi 400,800,1600,3200,5000 --enable 2,3 --current 2 --apply
   ```
-* The packet (`01 05`) was verified on hardware (docs/protocol.md 4.2). Every write is logged to
+* The packet (`01 05`) was verified on hardware. Every write is logged to
   `~/.local/state/m800-battery/writes.log`. The active level written is taken from the last DPI
   button event, so a write should not switch the mode (the nibble's effect was only tested with
   the mode that was active).

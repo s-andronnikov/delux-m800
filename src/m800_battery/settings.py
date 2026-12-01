@@ -1,5 +1,5 @@
-"""Mouse settings model + the `01 05` DPI-table packet (verified on hardware, see
-docs/protocol.md section 4.2). Pure logic: no I/O except load/save of the JSON profile.
+"""Mouse settings model + the `01 05` DPI-table packet (verified on hardware).
+Pure logic: no I/O except load/save of the JSON profile.
 
 The mouse cannot report its settings, so this profile is only "what this app last applied".
 """
@@ -50,7 +50,7 @@ class DpiProfile:
 
 
 def build_packet(p: DpiProfile, seq: int) -> bytes:
-    """The 33-byte `01 05` packet. Layout verified on hardware (docs/protocol.md 4.2)."""
+    """The 33-byte `01 05` packet. Layout verified on hardware."""
     p.validate()
     if not 0 <= seq <= 255:
         raise SettingsError("seq out of range")
